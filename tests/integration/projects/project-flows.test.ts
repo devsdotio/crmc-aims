@@ -286,4 +286,43 @@ describeIntegration("projects milestones / materials / assets", () => {
   },
     180_000
   );
+
+  it("deletes a completed project regardless of prior asset assignments", async () => {
+    const project = await projects.create(
+      {
+        name: "Short Lived",
+        description: "Delete regression",
+        status: "active",
+      },
+      fx.actor
+    );
+
+    const asset = await assets.createAsset(
+      {
+        name: "Loaner Tablet",
+        category: fx.assetCategory,
+        location: "Depot",
+        assignmentType: "assignable",
+      },
+      fx.actor
+    );
+
+    const assignment = await projectAssets.assign(
+      project.id,
+      { assetId: asset.id },
+      fx.actor
+    );
+    expect(assignment.status).toBe("assigned");
+
+    await projects.update(project.id, { status: "completed" }, fx.actor.tenantId);
+
+    await projects.delete(project.id, fx.actor.tenantId);
+
+    await expect(
+      projects.getById(project.id, fx.actor.tenantId)
+    ).rejects.toMatchObject({ name: "NotFoundError" });
+
+    const freed = await assets.getAssetById(asset.id, fx.actor.tenantId);
+    expect(freed.id).toBe(asset.id);
+  });
 });

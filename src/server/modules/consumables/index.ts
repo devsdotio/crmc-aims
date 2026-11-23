@@ -69,6 +69,15 @@ export class ConsumableController {
     }
   }
 
+  async peekNextItemCode(_request: NextRequest | Request) {
+    try {
+      const session = await requireAssetOperator();
+      return ok(await this.service.peekNextItemCode(session.actor.tenantId));
+    } catch (error) {
+      return handleError(error);
+    }
+  }
+
   async update(request: NextRequest | Request, id: string) {
     try {
       const session = await requireAssetOperator();

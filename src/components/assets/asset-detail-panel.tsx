@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Edit3,
   MapPin,
@@ -67,6 +67,7 @@ import { LoadingState } from "@/components/providers/loading-context";
 import { useAssetOperator } from "@/hooks/use-asset-operator";
 import { useAssetDrilldownReportQuery } from "@/features/reports/client/use-reports";
 import { mapMaintenanceHistoryToPrintEntries } from "@/components/reports/print/individual/map-maintenance-print-entries";
+import { mapCustodyPrintEntries } from "@/components/reports/print/individual/map-custody-print-entries";
 import { useWhatsNew, isFeatureSeen } from "@/features/whats-new";
 
 function getTimelineIcon(status: string) {
@@ -1286,8 +1287,19 @@ export function AssetDetailPanel({
   const drilldownAssetId =
     isOpen && !isBorrower && asset?.id ? asset.id : "";
   const { data: drilldown } = useAssetDrilldownReportQuery(drilldownAssetId);
+  const { data: lifecycleForPrint = [] } = useAssetLifecycleQuery(
+    drilldownAssetId
+  );
   const printMaintenanceHistory = mapMaintenanceHistoryToPrintEntries(
     drilldown?.maintenanceHistory ?? []
+  );
+  const printCustodyHistory = useMemo(
+    () =>
+      mapCustodyPrintEntries(
+        drilldown?.custodyHistory ?? [],
+        lifecycleForPrint
+      ),
+    [drilldown?.custodyHistory, lifecycleForPrint]
   );
   const printCanViewCosts = drilldown?.canViewCosts ?? canOperate;
 
@@ -1904,6 +1916,7 @@ export function AssetDetailPanel({
             supplierName,
           }}
           maintenanceHistory={printMaintenanceHistory}
+          custodyHistory={printCustodyHistory}
           tco={drilldown?.tco}
           canViewCosts={printCanViewCosts}
         />

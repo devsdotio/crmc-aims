@@ -161,6 +161,20 @@ export class ProjectAssetAssignmentRepository
     return row ?? null;
   }
 
+  async deleteByProjectId(
+    projectId: string,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<void> {
+    const db = this.db(session);
+    const resolvedTenantId = tenantId ?? getTenantContext()?.tenantId;
+    const conditions = [eq(projectAssetAssignments.projectId, projectId)];
+    if (resolvedTenantId) {
+      conditions.push(eq(projectAssetAssignments.tenantId, resolvedTenantId));
+    }
+    await db.delete(projectAssetAssignments).where(and(...conditions));
+  }
+
   async deleteByAssetId(
     assetId: string,
     session?: DbSession,

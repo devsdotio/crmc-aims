@@ -217,6 +217,7 @@ export default function ProjectsPage() {
           onSelect={setSelected}
           onEdit={(p) => setEditTarget(p)}
           onDelete={handleDelete}
+          canManage={isManager}
         />
       </main>
       </div>
@@ -242,9 +243,20 @@ export default function ProjectsPage() {
         isOpen={Boolean(deleteTarget)}
         title="Delete Project?"
         description={
-          deleteTarget
-            ? `Are you sure you want to delete project "${deleteTarget.name}" (${deleteTarget.projectCode})? This action cannot be undone.`
-            : ""
+          deleteTarget ? (
+            <>
+              Delete project{" "}
+              <strong className="font-bold text-text">
+                &ldquo;{deleteTarget.name}&rdquo; ({deleteTarget.projectCode})
+              </strong>
+              ? Status is{" "}
+              <strong className="font-bold text-text">{deleteTarget.status}</strong>
+              . Linked project assignments are removed. Expense and indicator
+              lines are deleted. This cannot be undone.
+            </>
+          ) : (
+            ""
+          )
         }
         confirmLabel="Delete Project"
         variant="destructive"

@@ -7,6 +7,9 @@ import {
   NotFoundError,
 } from "@/server/shared/errors";
 
+import { withTransaction } from "@/server/db/transaction";
+
+import { ProjectAssetAssignmentRepository } from "./project-asset.repository";
 import { ProjectRepository } from "./project.repository";
 import { ProjectExpenseRepository } from "./project-expense.repository";
 import type { ProjectDTO } from "./project.types";
@@ -170,15 +173,12 @@ export class ProjectService {
     const id = projectIdSchema.parse(rawId);
     const existing = await this.repo.findById(id, undefined, actorTenantId);
     if (!existing) throw new NotFoundError("Project", id);
-    assertMutable(existing);
 
-    if (existing.status === "active" || existing.status === "on_hold") {
-      throw new ConflictError(
-        "Active or on-hold projects cannot be deleted. Cancel them first, or mark completed when done."
-      );
-    }
-
-    const deleted = await this.repo.delete(id, undefined, actorTenantId);
-    if (!deleted) throw new NotFoundError("Project", id);
+    await withTransaction(async (tx) => {
+      const assignments = new ProjectAssetAssignmentRepository();
+      await assignments.deleteByProjectId(id, tx, actorTenantId);
+      const deleted = await this.repo.delete(id, tx, actorTenantId);
+      if (!deleted) throw new NotFoundError("Project", id);
+    });
   }
 }

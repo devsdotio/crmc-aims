@@ -139,6 +139,13 @@ export const consumablesApi = {
     return res.data;
   },
 
+  async peekNextItemCode(): Promise<{ itemCode: string }> {
+    const res = await fetchJson<ApiResponse<{ itemCode: string }>>(
+      "/api/consumables/next-code"
+    );
+    return res.data;
+  },
+
   async create(payload: CreateConsumablePayload): Promise<ConsumableItem> {
     const res = await fetchJson<ApiResponse<ConsumableItem>>("/api/consumables", {
       method: "POST",

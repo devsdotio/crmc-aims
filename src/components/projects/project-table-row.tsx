@@ -13,6 +13,7 @@ export interface ProjectTableRowProps {
   onSelect: (project: Project) => void;
   onEdit: (project: Project) => void;
   onDelete: (project: Project) => void;
+  canManage?: boolean;
 }
 
 export function ProjectTableRow({
@@ -22,10 +23,9 @@ export function ProjectTableRow({
   onSelect,
   onEdit,
   onDelete,
+  canManage = false,
 }: ProjectTableRowProps) {
-  const canDelete =
-    project.isMutable &&
-    (project.status === "draft" || project.status === "cancelled");
+  const canDelete = canManage;
 
   const totalInd = progress?.totalIndicators ?? 0;
   const doneInd = progress?.completedIndicators ?? 0;

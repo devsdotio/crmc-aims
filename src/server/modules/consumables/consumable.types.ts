@@ -44,6 +44,11 @@ export type ListConsumableFilters = PaginationParams & {
 export interface IConsumableRepository {
   findById(id: string): Promise<ConsumableRow | null>;
   findByCode(itemCode: string): Promise<ConsumableRow | null>;
+  firstAvailableConsumableSequence(
+    year?: number,
+    session?: import("@/server/db/transaction").DbSession,
+    tenantId?: string
+  ): Promise<number>;
   list(filters?: ListConsumableFilters): Promise<PaginatedResponse<ConsumableRow>>;
   countYear(): Promise<number>;
   countLowStock(): Promise<number>;
