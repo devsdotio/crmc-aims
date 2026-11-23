@@ -18,6 +18,7 @@ export {
   useAssetLifecycleQuery,
   useAssetQuery,
   useAssetsQuery,
+  useAssetsPaginatedQuery,
   useCreateAssetMutation,
   useDeleteAssetMutation,
   useFlagMaintenanceMutation,

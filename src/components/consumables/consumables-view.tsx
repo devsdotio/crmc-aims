@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, PackageMinus, Boxes, HardHat, Package } from "lucide-react";
 import {
+  useConsumableQuery,
   useConsumablesQuery,
   useCreateConsumableMutation,
   useUpdateConsumableMutation,
@@ -11,9 +12,9 @@ import {
   useDeleteConsumableMutation,
   type StockAdjustPayload,
 } from "@/features/consumables/client/use-consumables";
+import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
 import { useCategoryStyleMap } from "@/features/categories/client/use-categories";
 import type { ConsumableItem, ConsumableFilterState } from "@/types/inventory";
-import { availableQty, getStockSeverity } from "@/components/consumables/utils";
 import { ConsumableFilters } from "@/components/consumables/consumable-filters";
 import { AssetViewToggle } from "@/components/assets/asset-view-toggle";
 import { ConsumableGrid } from "@/components/consumables/consumable-grid";
@@ -32,24 +33,93 @@ export interface ConsumablesViewProps {
   lockedClassification?: "supply" | "material";
 }
 
+const INVENTORY_PAGE_SIZE = 50;
+
 export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) {
   const router = useRouter();
   const { getCategoryStyle } = useCategoryStyleMap();
+  const [listPage, setListPage] = useState(1);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  const [filters, setFilters] = useState<ConsumableFilterState>({
+    searchQuery: "",
+    category: "all",
+    classification: lockedClassification ?? "all",
+    categoryClasses: [],
+    stockLevel: "all",
+    sortBy: "qty",
+  });
+
+  useEffect(() => {
+    const handle = window.setTimeout(
+      () => setDebouncedSearch((filters.searchQuery ?? "").trim()),
+      300
+    );
+    return () => window.clearTimeout(handle);
+  }, [filters.searchQuery]);
+
+  useEffect(() => {
+    setListPage(1);
+  }, [
+    debouncedSearch,
+    filters.category,
+    filters.classification,
+    filters.categoryClasses,
+    filters.stockLevel,
+    filters.sortBy,
+    lockedClassification,
+  ]);
+
+  const listQuery = useMemo(
+    () => ({
+      limit: INVENTORY_PAGE_SIZE,
+      page: listPage,
+      classification:
+        lockedClassification ??
+        (filters.classification !== "all" ? filters.classification : undefined),
+      category:
+        filters.category && filters.category !== "all"
+          ? filters.category
+          : undefined,
+      categoryClasses:
+        filters.categoryClasses.length > 0
+          ? filters.categoryClasses
+          : undefined,
+      stockLevel:
+        filters.stockLevel !== "all" ? filters.stockLevel : undefined,
+      search: debouncedSearch || undefined,
+      sortBy: filters.sortBy,
+    }),
+    [
+      listPage,
+      lockedClassification,
+      filters.classification,
+      filters.category,
+      filters.categoryClasses,
+      filters.stockLevel,
+      filters.sortBy,
+      debouncedSearch,
+    ]
+  );
+
   const {
     data: paginatedData,
     isLoading: isConsumablesLoading,
     isError,
     error,
     refetch,
-  } = useConsumablesQuery({
-    limit: 200,
-    classification: lockedClassification,
-  });
+  } = useConsumablesQuery(listQuery);
 
   const items = useMemo(
     () => paginatedData?.data ?? [],
     [paginatedData?.data]
   );
+  const listMeta = paginatedData ?? {
+    total: items.length,
+    page: listPage,
+    limit: INVENTORY_PAGE_SIZE,
+    totalPages: 1,
+  };
 
   const createMutation = useCreateConsumableMutation();
   const updateMutation = useUpdateConsumableMutation();
@@ -63,20 +133,14 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
 
   const isLoading = isConsumablesLoading;
 
-  const [filters, setFilters] = useState<ConsumableFilterState>({
-    searchQuery: "",
-    category: "all",
-    classification: lockedClassification ?? "all",
-    categoryClasses: [],
-    stockLevel: "all",
-    sortBy: "qty",
-  });
-
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedItem = useMemo(
-    () => items.find((i) => i.id === selectedId) ?? null,
-    [items, selectedId]
-  );
+  const { data: selectedDetail } = useConsumableQuery(selectedId ?? "", {
+    enabled: Boolean(selectedId),
+  });
+  const selectedItem = useMemo(() => {
+    if (!selectedId) return null;
+    return items.find((i) => i.id === selectedId) ?? selectedDetail ?? null;
+  }, [selectedId, items, selectedDetail]);
 
   const [addEditState, setAddEditState] = useState<{
     isOpen: boolean;
@@ -99,89 +163,11 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
     }
   }, [items, selectedId]);
 
-  const filteredItems = useMemo(() => {
-    const result = items.filter((item) => {
-      if (filters.searchQuery?.trim()) {
-        const query = filters.searchQuery.toLowerCase();
-        const matchName = item.name.toLowerCase().includes(query);
-        const matchCode = item.itemCode.toLowerCase().includes(query);
-        const matchCategory = item.category.toLowerCase().includes(query);
-        const matchClass = (item.categoryClass || "")
-          .toLowerCase()
-          .includes(query);
-        if (!matchName && !matchCode && !matchCategory && !matchClass) {
-          return false;
-        }
-      }
-
-      if (
-        !lockedClassification &&
-        filters.classification &&
-        filters.classification !== "all" &&
-        item.classification !== filters.classification
-      ) {
-        return false;
-      }
-
-      if (
-        filters.categoryClasses.length > 0 &&
-        !filters.categoryClasses.some(
-          (c) =>
-            c.trim().toLowerCase() ===
-            (item.categoryClass || "").trim().toLowerCase()
-        )
-      ) {
-        return false;
-      }
-
-      if (
-        filters.category &&
-        filters.category !== "all" &&
-        item.category !== filters.category
-      ) {
-        return false;
-      }
-
-      if (filters.stockLevel && filters.stockLevel !== "all") {
-        const eff = item.availableQty ?? availableQty(item);
-        const severity = getStockSeverity(eff, item.minThreshold);
-        if (severity !== filters.stockLevel) return false;
-      }
-
-      return true;
-    });
-
-    result.sort((a, b) => {
-      const availA = a.availableQty ?? availableQty(a);
-      const availB = b.availableQty ?? availableQty(b);
-      if (filters.sortBy === "qty") {
-        if (availA !== availB) return availA - availB;
-        return a.name.localeCompare(b.name);
-      }
-      if (filters.sortBy === "qty_desc") {
-        if (availB !== availA) return availB - availA;
-        return a.name.localeCompare(b.name);
-      }
-      if (filters.sortBy === "critical") {
-        const sevOrder = { critical: 0, low: 1, healthy: 2 };
-        const sevA = sevOrder[getStockSeverity(availA, a.minThreshold)];
-        const sevB = sevOrder[getStockSeverity(availB, b.minThreshold)];
-        if (sevA !== sevB) return sevA - sevB;
-        const thrA = a.minThreshold || 1;
-        const thrB = b.minThreshold || 1;
-        return availA / thrA - availB / thrB;
-      }
-      if (filters.sortBy === "updated") {
-        return b.lastRestocked.localeCompare(a.lastRestocked);
-      }
-      return a.name.localeCompare(b.name);
-    });
-
-    return result;
-  }, [items, filters, lockedClassification]);
-
   const handleFilterChange = (updated: Partial<ConsumableFilterState>) => {
     setFilters((prev) => ({ ...prev, ...updated }));
+    if (!("searchQuery" in updated)) {
+      setListPage(1);
+    }
   };
 
   const handleResetFilters = () => {
@@ -193,6 +179,7 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
       stockLevel: "all",
       sortBy: "qty",
     });
+    setListPage(1);
   };
 
   const handleSaveConsumable = async (itemData: {
@@ -326,7 +313,7 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
               <span className="px-2 py-0.5 text-xs font-bold bg-bg-subtle text-text-secondary rounded-full border border-border">
                 {isConsumablesLoading
                   ? `Loading ${itemBadgeLabel}…`
-                  : `${filteredItems.length} of ${items.length} ${itemBadgeLabel}`}
+                  : `${listMeta.total} ${itemBadgeLabel}`}
               </span>
             </div>
             <p className="text-xs text-text-secondary mt-0.5">
@@ -377,8 +364,8 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
           filters={filters}
           onFilterChange={handleFilterChange}
           onResetFilters={handleResetFilters}
-          totalCount={items.length}
-          filteredCount={filteredItems.length}
+          totalCount={listMeta.total}
+          filteredCount={listMeta.total}
           hideClassificationFilter={Boolean(lockedClassification)}
         />
 
@@ -392,7 +379,7 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
         <main className="flex-1 overflow-y-auto min-h-0 bg-bg">
           {viewMode === "grid" ? (
             <ConsumableGrid
-              items={filteredItems}
+              items={items}
               loading={isLoading && !isError}
               onSelect={(item) => setSelectedId(item.id)}
               getCategoryStyle={getCategoryStyle}
@@ -409,7 +396,7 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
             />
           ) : (
             <ConsumableTable
-              items={filteredItems}
+              items={items}
               loading={isLoading && !isError}
               onSelect={(item) => setSelectedId(item.id)}
               getCategoryStyle={getCategoryStyle}
@@ -426,6 +413,14 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
             />
           )}
         </main>
+
+        <ListPaginationFooter
+          page={listMeta.page}
+          limit={listMeta.limit}
+          total={listMeta.total}
+          totalPages={listMeta.totalPages}
+          onPageChange={setListPage}
+        />
       </div>
 
       <ConsumableDetailPanel
@@ -478,7 +473,6 @@ export function ConsumablesView({ lockedClassification }: ConsumablesViewProps) 
 
           <IssueConsumableDialog
             item={issueItem}
-            allItems={items}
             defaultClassification={lockedClassification}
             isOpen={issueOpen}
             initialLotId={issueLotId}

@@ -177,6 +177,37 @@ export const listAssetsQuerySchema = z.object({
       if (typeof v === "boolean") return v;
       return v === "true" || v === "1";
     }),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  sortBy: z.enum(["name", "code", "date"]).optional(),
+  sortOrder: z.enum(["asc", "desc"]).optional(),
+  categories: z
+    .union([z.string().trim().max(120), z.array(z.string().trim().max(120))])
+    .optional()
+    .transform((v) => {
+      if (!v) return undefined;
+      const parts = Array.isArray(v) ? v : v.split(",");
+      const cleaned = parts.map((s) => s.trim()).filter(Boolean);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
+  statuses: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((v) => {
+      if (!v) return undefined;
+      const parts = Array.isArray(v) ? v : v.split(",");
+      const cleaned = parts.map((s) => s.trim()).filter(Boolean);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
+  classifications: z
+    .union([z.string().trim().max(120), z.array(z.string().trim().max(120))])
+    .optional()
+    .transform((v) => {
+      if (!v) return undefined;
+      const parts = Array.isArray(v) ? v : v.split(",");
+      const cleaned = parts.map((s) => s.trim()).filter(Boolean);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
 });
 
 export const assetIdSchema = z.string().uuid("Asset id must be a valid UUID.");

@@ -26,8 +26,13 @@ export class ConsumableController {
             category: url.searchParams.get("category") ?? undefined,
             classification: url.searchParams.get("classification") ?? undefined,
             categoryClass: url.searchParams.get("categoryClass") ?? undefined,
+            categoryClasses:
+              url.searchParams.getAll("categoryClass").length > 0
+                ? url.searchParams.getAll("categoryClass")
+                : undefined,
             stockLevel: url.searchParams.get("stockLevel") ?? undefined,
             search: url.searchParams.get("search") ?? undefined,
+            sortBy: url.searchParams.get("sortBy") ?? undefined,
             page: pageParam ? parseInt(pageParam, 10) : undefined,
             limit: limitParam ? parseInt(limitParam, 10) : undefined,
             catalog: url.searchParams.get("catalog") ?? undefined,

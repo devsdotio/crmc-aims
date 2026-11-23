@@ -37,6 +37,8 @@ export type ListConsumableFilters = PaginationParams & {
   includeSandbox?: boolean;
   /** Catalog pickers (PO file, request wizards): sort by name, not lowest on-hand first. */
   catalogBrowse?: boolean;
+  categoryClasses?: string[];
+  sortBy?: "qty" | "qty_desc" | "critical" | "name" | "updated";
 };
 
 export interface IConsumableRepository {

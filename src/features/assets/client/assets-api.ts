@@ -103,6 +103,13 @@ export const assetsApi = {
       search?: string;
       availableOnly?: boolean;
       assignmentType?: "borrowable" | "assignable" | "fixed";
+      categories?: string[];
+      statuses?: string[];
+      classifications?: string[];
+      page?: number;
+      limit?: number;
+      sortBy?: "name" | "code" | "date";
+      sortOrder?: "asc" | "desc";
       /** Request-wizard path for borrowers (warehouse catalog). */
       catalog?: boolean;
     }
@@ -117,16 +124,101 @@ export const assetsApi = {
     if (filters?.classification) {
       searchParams.set("classification", filters.classification);
     }
+    if (filters?.categories?.length) {
+      for (const category of filters.categories) {
+        searchParams.append("category", category);
+      }
+    }
+    if (filters?.statuses?.length) {
+      for (const s of filters.statuses) {
+        searchParams.append("status", s);
+      }
+    }
+    if (filters?.classifications?.length) {
+      for (const c of filters.classifications) {
+        searchParams.append("classification", c);
+      }
+    }
     if (filters?.search) searchParams.set("search", filters.search);
     if (filters?.availableOnly) searchParams.set("availableOnly", "true");
     if (filters?.assignmentType) searchParams.set("assignmentType", filters.assignmentType);
+    if (filters?.sortBy) searchParams.set("sortBy", filters.sortBy);
+    if (filters?.sortOrder) searchParams.set("sortOrder", filters.sortOrder);
+    if (filters?.page) searchParams.set("page", String(filters.page));
+    if (filters?.limit) searchParams.set("limit", String(filters.limit));
     if (filters?.catalog) searchParams.set("catalog", "1");
 
     const queryString = searchParams.toString();
     const path =
       queryString.length > 0 ? `/api/assets?${queryString}` : "/api/assets";
-    // Fail fast so the grid leaves skeleton state on hung DB/pool waits.
-    const response = await fetchJson<ApiResponse<Asset[]>>(path, {
+    const response = await fetchJson<
+      ApiResponse<Asset[] | import("@/types/filters").PaginatedResponse<Asset>>
+    >(path, {
+      method: "GET",
+      timeoutMs: 15_000,
+    });
+    const payload = response.data;
+    if (Array.isArray(payload)) return payload;
+    return payload.data;
+  },
+
+  async listAssetsPage(
+    filters?: {
+      modelId?: string;
+      search?: string;
+      availableOnly?: boolean;
+      assignmentType?: "borrowable" | "assignable" | "fixed";
+      categories?: string[];
+      statuses?: string[];
+      classifications?: string[];
+      sortBy?: "name" | "code" | "date";
+      sortOrder?: "asc" | "desc";
+      page: number;
+      limit: number;
+    }
+  ): Promise<
+    import("@/types/filters").PaginatedResponse<Asset> & {
+      assignmentTypeCounts: Record<
+        "all" | "borrowable" | "assignable" | "fixed",
+        number
+      >;
+    }
+  > {
+    const searchParams = new URLSearchParams();
+    if (filters?.modelId) searchParams.set("modelId", filters.modelId);
+    if (filters?.search) searchParams.set("search", filters.search);
+    if (filters?.availableOnly) searchParams.set("availableOnly", "true");
+    if (filters?.assignmentType) searchParams.set("assignmentType", filters.assignmentType);
+    if (filters?.sortBy) searchParams.set("sortBy", filters.sortBy);
+    if (filters?.sortOrder) searchParams.set("sortOrder", filters.sortOrder);
+    searchParams.set("page", String(filters?.page ?? 1));
+    searchParams.set("limit", String(filters?.limit ?? 50));
+    if (filters?.categories?.length) {
+      for (const category of filters.categories) {
+        searchParams.append("category", category);
+      }
+    }
+    if (filters?.statuses?.length) {
+      for (const s of filters.statuses) {
+        searchParams.append("status", s);
+      }
+    }
+    if (filters?.classifications?.length) {
+      for (const c of filters.classifications) {
+        searchParams.append("classification", c);
+      }
+    }
+
+    const response = await fetchJson<
+      ApiResponse<
+        import("@/types/filters").PaginatedResponse<Asset> & {
+          assignmentTypeCounts: Record<
+            "all" | "borrowable" | "assignable" | "fixed",
+            number
+          >;
+        }
+      >
+    >(`/api/assets?${searchParams.toString()}`, {
       method: "GET",
       timeoutMs: 15_000,
     });
