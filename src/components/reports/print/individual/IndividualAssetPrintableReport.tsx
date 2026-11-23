@@ -6,6 +6,7 @@ import {
   PrintStatusBadge,
 } from "../PrintCharts";
 import { printMoney } from "./map-maintenance-print-entries";
+import type { IndividualAssetCustodyEntry } from "./map-custody-print-entries";
 
 export interface IndividualAssetMaintenanceEntry {
   id?: string;
@@ -46,6 +47,7 @@ export interface IndividualAssetPrintableReportProps {
     maintenanceHistory?: IndividualAssetMaintenanceEntry[];
   };
   maintenanceHistory?: IndividualAssetMaintenanceEntry[];
+  custodyHistory?: IndividualAssetCustodyEntry[];
   /** Same totals the on-screen dossier uses, so print matches the lifecycle cards. */
   tco?: {
     purchaseCost?: number | null;
@@ -69,6 +71,7 @@ function formatPeso(value: unknown): string | null {
 export function IndividualAssetPrintableReport({
   asset,
   maintenanceHistory: propMaintenance,
+  custodyHistory = [],
   tco = null,
   generatedAt = new Date(),
   canViewCosts = true,
@@ -403,6 +406,61 @@ export function IndividualAssetPrintableReport({
                 <tr>
                   <td colSpan={canViewCosts ? 5 : 4} className="py-2.5 text-center text-black italic text-[10px]">
                     No maintenance issues recorded. Equipment has operated with zero defect tickets.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ─── Section 3: Custody & Assignment History ───────────────────── */}
+      <section className="avoid-break">
+        <div className="rounded-xs border border-black bg-white overflow-hidden print:overflow-visible w-full">
+          <div className="border-b border-black bg-white px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-black flex items-center justify-between">
+            <span>3. Custody &amp; Assignment History</span>
+            <span className="text-[9.5px] text-black font-mono">
+              {custodyHistory.length} recorded
+            </span>
+          </div>
+          <table className="w-full border-collapse text-[10px] table-auto">
+            <thead>
+              <tr className="border-b border-black bg-white text-[9.5px] font-bold uppercase tracking-wider text-black">
+                <th className="py-1.5 px-3 text-left border-r border-black/30">
+                  Custodian
+                </th>
+                <th className="py-1.5 px-3 text-left whitespace-nowrap w-28 border-r border-black/30">
+                  From
+                </th>
+                <th className="py-1.5 px-3 text-left whitespace-nowrap w-28">Until</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-black/30 text-[10px] text-black">
+              {custodyHistory.map((entry) => (
+                <tr key={entry.id}>
+                  <td className="py-1.5 px-3 border-r border-black/30 align-top">
+                    <div className="text-[8px] font-bold uppercase tracking-wide text-black/80">
+                      {entry.personLabel}
+                    </div>
+                    <div className="font-semibold">{entry.holderName}</div>
+                    {entry.department ? (
+                      <div className="text-[9px] text-black/75 mt-0.5">
+                        {entry.department}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="py-1.5 px-3 font-mono whitespace-nowrap border-r border-black/30 align-top">
+                    {entry.startedAt || "—"}
+                  </td>
+                  <td className="py-1.5 px-3 font-mono whitespace-nowrap align-top">
+                    {entry.endedAt || "Active / Open"}
+                  </td>
+                </tr>
+              ))}
+              {custodyHistory.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="py-2.5 text-center text-black italic text-[10px]">
+                    No borrower or assignee custody events recorded for this asset.
                   </td>
                 </tr>
               )}

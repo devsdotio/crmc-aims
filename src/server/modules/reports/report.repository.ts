@@ -798,6 +798,7 @@ export class ReportRepository {
         borrowerName: borrowTransactions.borrowerName,
         borrowerEmail: borrowTransactions.borrowerEmail,
         department: borrowTransactions.department,
+        custodyKind: borrowTransactions.custodyKind,
         status: borrowTransactions.status,
         borrowedAt: borrowTransactions.releasedAt,
         expectedReturnDate: borrowTransactions.dueDate,

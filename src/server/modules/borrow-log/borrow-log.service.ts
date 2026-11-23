@@ -672,6 +672,8 @@ export class BorrowLogService {
           source: input.source ?? "portal",
           notes: input.notes ?? null,
           borrowerName: displayName,
+          assignedToName:
+            destination.custodyKind === "assignment" ? displayName : null,
           requestedByName: input.requestedByName ?? null,
           borrowerEmail: input.borrowerEmail ?? null,
         },

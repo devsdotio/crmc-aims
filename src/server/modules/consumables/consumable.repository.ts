@@ -84,6 +84,51 @@ export class ConsumableRepository implements IConsumableRepository {
     return row ?? null;
   }
 
+  private async collectSequentialConsumableCodes(
+    year: number,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<Set<number>> {
+    const db = this.db(session);
+    const pattern = `CON-${year}-%`;
+    const resolvedTenantId = tenantId ?? getTenantContext()?.tenantId;
+    const conditions = [ilike(consumables.itemCode, pattern)];
+    if (resolvedTenantId) {
+      conditions.push(eq(consumables.tenantId, resolvedTenantId));
+    }
+
+    const rows = await db
+      .select({ itemCode: consumables.itemCode })
+      .from(consumables)
+      .where(and(...conditions));
+
+    const used = new Set<number>();
+    const re = new RegExp(`^CON-${year}-(\\d{4})$`, "i");
+    for (const row of rows) {
+      const match = row.itemCode.match(re);
+      if (match?.[1]) {
+        const n = Number(match[1]);
+        if (Number.isFinite(n) && n > 0) used.add(n);
+      }
+    }
+    return used;
+  }
+
+  async firstAvailableConsumableSequence(
+    year = new Date().getUTCFullYear(),
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<number> {
+    const used = await this.collectSequentialConsumableCodes(
+      year,
+      session,
+      tenantId
+    );
+    let n = 1;
+    while (used.has(n)) n += 1;
+    return n;
+  }
+
   async findByCode(
     itemCode: string,
     session?: DbSession,

@@ -131,6 +131,14 @@ function padSeq(n: number, width = 3): string {
   return String(n).padStart(width, "0");
 }
 
+function assetCodeMatchesPrefix(code: string, prefix: string): boolean {
+  const re = new RegExp(
+    `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+$`,
+    "i"
+  );
+  return re.test(code);
+}
+
 const ASSET_CODE_ALLOC_ATTEMPTS = 12;
 
 /**
@@ -627,7 +635,11 @@ export class AssetService {
         input.classification
       );
     const codePrefix = assetCategoryCodePrefix(categoryName);
-    const preferredCode = input.assetCode?.trim().toUpperCase() || null;
+    const preferredRaw = input.assetCode?.trim().toUpperCase() || null;
+    const preferredCode =
+      preferredRaw && assetCodeMatchesPrefix(preferredRaw, codePrefix)
+        ? preferredRaw
+        : null;
 
     if (input.supplierId) {
       const supplier = await this.suppliers.findById(

@@ -286,4 +286,81 @@ describeIntegration("projects milestones / materials / assets", () => {
   },
     180_000
   );
+
+  it("reopens a mistakenly completed project when status is set back to active", async () => {
+    const project = await projects.create(
+      {
+        name: "Premature close",
+        status: "active",
+      },
+      fx.actor
+    );
+
+    await projects.update(
+      project.id,
+      { status: "completed" },
+      fx.actor.tenantId
+    );
+    const closed = await projects.getById(project.id, fx.actor.tenantId);
+    expect(closed.status).toBe("completed");
+    expect(closed.isMutable).toBe(false);
+
+    await expect(
+      projects.update(project.id, { name: "Still closed" }, fx.actor.tenantId)
+    ).rejects.toMatchObject({ name: "ConflictError" });
+
+    const reopened = await projects.update(
+      project.id,
+      { status: "active" },
+      fx.actor.tenantId
+    );
+    expect(reopened.status).toBe("active");
+    expect(reopened.isMutable).toBe(true);
+
+    const milestone = await progress.createIndicator(
+      project.id,
+      { title: "After reopen" },
+      fx.actor
+    );
+    expect(milestone.title).toBe("After reopen");
+  });
+
+  it("deletes a completed project regardless of prior asset assignments", async () => {
+    const project = await projects.create(
+      {
+        name: "Short Lived",
+        description: "Delete regression",
+        status: "active",
+      },
+      fx.actor
+    );
+
+    const asset = await assets.createAsset(
+      {
+        name: "Loaner Tablet",
+        category: fx.assetCategory,
+        location: "Depot",
+        assignmentType: "assignable",
+      },
+      fx.actor
+    );
+
+    const assignment = await projectAssets.assign(
+      project.id,
+      { assetId: asset.id },
+      fx.actor
+    );
+    expect(assignment.status).toBe("assigned");
+
+    await projects.update(project.id, { status: "completed" }, fx.actor.tenantId);
+
+    await projects.delete(project.id, fx.actor.tenantId);
+
+    await expect(
+      projects.getById(project.id, fx.actor.tenantId)
+    ).rejects.toMatchObject({ name: "NotFoundError" });
+
+    const freed = await assets.getAssetById(asset.id, fx.actor.tenantId);
+    expect(freed.id).toBe(asset.id);
+  });
 });

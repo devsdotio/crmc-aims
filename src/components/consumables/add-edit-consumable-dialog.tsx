@@ -20,6 +20,7 @@ import {
 } from "@/lib/numeric-input";
 import { formatPhp } from "@/components/projects/format-money";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { consumablesApi } from "@/features/consumables/client/consumables-api";
 
 export type SaveConsumablePayload = Partial<ConsumableItem> & {
   unitCost?: string | number;
@@ -178,6 +179,46 @@ function AddEditConsumableDialogForm({
   const [error, setError] = useState("");
   const [errorField, setErrorField] = useState<ErrorField | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [itemCode, setItemCode] = useState(() => initialItem?.itemCode ?? "");
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [codeError, setCodeError] = useState("");
+  const [codeAttempt, setCodeAttempt] = useState(0);
+
+  useEffect(() => {
+    if (isEditing) return;
+    let cancelled = false;
+    setCodeLoading(true);
+    setCodeError("");
+    void consumablesApi
+      .peekNextItemCode()
+      .then((result) => {
+        if (cancelled) return;
+        if (!result?.itemCode) {
+          setItemCode("");
+          setCodeError("No item code was returned.");
+          return;
+        }
+        setItemCode(result.itemCode);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setItemCode("");
+        setCodeError(
+          err instanceof Error ? err.message : "Could not reserve an item code."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setCodeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditing, codeAttempt]);
+
+  useEffect(() => {
+    if (isEditing || itemCode) return;
+    setCodeAttempt((attempt) => attempt + 1);
+  }, [isEditing, itemCode]);
 
   const qtyValue = parseUnsignedDecimal(currentQty, 0);
   const needsOpeningLot = !isEditing && qtyValue > 0;
@@ -287,9 +328,20 @@ function AddEditConsumableDialogForm({
       setIsSubmitting(true);
       setError("");
       setErrorField(null);
+      let code = itemCode.trim();
+      if (!isEditing) {
+        try {
+          const fresh = await consumablesApi.peekNextItemCode();
+          code = fresh.itemCode;
+          setItemCode(fresh.itemCode);
+        } catch {
+          // Server allocates if preview is stale.
+        }
+      }
+
       await onSave({
         id: initialItem ? initialItem.id : undefined,
-        itemCode: initialItem?.itemCode,
+        itemCode: isEditing ? initialItem?.itemCode : code || undefined,
         name: name.trim(),
         category: category as ConsumableCategory,
         categoryClass: categoryClass.trim(),
@@ -406,6 +458,42 @@ function AddEditConsumableDialogForm({
             </legend>
 
             <div className="space-y-3">
+              {!isEditing && (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="consumable-code-preview"
+                    className="block text-xs font-semibold text-text"
+                  >
+                    Item code
+                  </label>
+                  <input
+                    id="consumable-code-preview"
+                    type="text"
+                    readOnly
+                    value={
+                      codeLoading ? "Reserving code…" : itemCode || "—"
+                    }
+                    disabled={isSubmitting}
+                    aria-describedby={
+                      codeError ? "consumable-code-error" : "consumable-code-hint"
+                    }
+                    className="w-full h-9 px-3 text-xs font-mono bg-bg-subtle border border-border rounded-lg text-text"
+                  />
+                  {codeError ? (
+                    <p
+                      id="consumable-code-error"
+                      className="text-[11px] font-semibold text-status-outofservice-text"
+                    >
+                      {codeError}
+                    </p>
+                  ) : (
+                    <p id="consumable-code-hint" className="text-[11px] text-text-secondary">
+                      Assigned automatically; refreshed when you save.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1">
                 <label
                   htmlFor="consumable-name-input"
