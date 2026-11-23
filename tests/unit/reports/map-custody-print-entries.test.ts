@@ -37,11 +37,11 @@ describe("mapCustodyPrintEntries", () => {
       assignmentType: "assignable",
     });
     expect(entries).toHaveLength(2);
-    expect(entries[0].holderName).toBe("John Smith");
-    expect(entries[0].personLabel).toBe("Assign to");
-    expect(entries[0].department).toBe("IT Department");
-    expect(entries[1].holderName).toBe("Jane Doe");
-    expect(entries[1].personLabel).toBe("Received by");
+    expect(entries[0].holderName).toBe("Jane Doe");
+    expect(entries[0].personLabel).toBe("Received by");
+    expect(entries[1].holderName).toBe("John Smith");
+    expect(entries[1].personLabel).toBe("Assign to");
+    expect(entries[1].department).toBe("IT Department");
   });
 
   it("infers assignment label from asset type when custody kind is missing on legacy rows", () => {

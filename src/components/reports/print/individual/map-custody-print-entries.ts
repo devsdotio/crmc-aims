@@ -64,6 +64,6 @@ export function mapCustodyPrintEntries(
     });
   }
 
-  rows.sort((a, b) => a.sortAt.localeCompare(b.sortAt));
+  rows.sort((a, b) => b.sortAt.localeCompare(a.sortAt));
   return rows.map(({ sortAt: _sortAt, ...entry }) => entry);
 }
