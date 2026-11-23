@@ -19,6 +19,7 @@ import {
   projectIdSchema,
   updateProjectSchema,
 } from "./project.validation";
+import { assertProjectUpdateAllowed } from "./project-reopen";
 
 const ZERO = "0.00";
 
@@ -64,14 +65,6 @@ function toDTO(row: ProjectRow, totalSpent: string): ProjectDTO {
     updatedAt: row.updatedAt.toISOString(),
     isMutable: row.status !== "completed",
   };
-}
-
-function assertMutable(row: ProjectRow): void {
-  if (row.status === "completed") {
-    throw new ConflictError(
-      "Completed projects are read-only. Re-open is not available in this phase."
-    );
-  }
 }
 
 function assertValidDateRange(
@@ -141,7 +134,7 @@ export class ProjectService {
 
     const existing = await this.repo.findById(id, undefined, actorTenantId);
     if (!existing) throw new NotFoundError("Project", id);
-    assertMutable(existing);
+    assertProjectUpdateAllowed(existing, input);
 
     const nextStart =
       input.startDate !== undefined ? input.startDate : existing.startDate;

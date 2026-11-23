@@ -230,6 +230,7 @@ export default function ProjectsPage() {
           setSelected(null);
           setEditTarget(p);
         }}
+        canManage={isManager}
       />
 
       <AddEditProjectDialog

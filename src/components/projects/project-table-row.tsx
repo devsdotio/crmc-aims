@@ -26,6 +26,8 @@ export function ProjectTableRow({
   canManage = false,
 }: ProjectTableRowProps) {
   const canDelete = canManage;
+  const canEdit =
+    project.isMutable || (canManage && project.status === "completed");
 
   const totalInd = progress?.totalIndicators ?? 0;
   const doneInd = progress?.completedIndicators ?? 0;
@@ -101,15 +103,19 @@ export function ProjectTableRow({
             <Eye className="h-3.5 w-3.5" />
             View
           </button>
-          {project.isMutable && (
+          {canEdit && (
             <button
               type="button"
               onClick={() => onEdit(project)}
               className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
-              title="Edit Project"
+              title={
+                project.status === "completed"
+                  ? "Reopen project (change status)"
+                  : "Edit Project"
+              }
             >
               <Pencil className="h-3.5 w-3.5" />
-              Edit
+              {project.status === "completed" ? "Reopen" : "Edit"}
             </button>
           )}
           {canDelete && (
@@ -128,7 +134,7 @@ export function ProjectTableRow({
               )}
             </button>
           )}
-          {!project.isMutable && (
+          {!project.isMutable && !canEdit && (
             <span className="inline-flex items-center h-7 px-2 text-[10px] font-bold text-text-secondary opacity-40">
               <MoreHorizontal className="h-3.5 w-3.5" />
             </span>
