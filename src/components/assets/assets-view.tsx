@@ -221,7 +221,9 @@ function AssetsViewContent() {
         toast.success("Asset updated successfully.");
       } else {
         await createMutation.mutateAsync({
-          assetCode: assetData.assetCode || `ASSET-${Date.now()}`,
+          ...(assetData.assetCode?.trim()
+            ? { assetCode: assetData.assetCode.trim().toUpperCase() }
+            : {}),
           name: assetData.name || "New Asset",
           category: (assetData.category as string) || "",
           classification: assetData.classification,
