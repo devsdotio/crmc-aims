@@ -6,6 +6,8 @@ export const consumableQueryKeys = {
     classification?: string;
     stockLevel?: string;
     search?: string;
+    sortBy?: string;
+    categoryClasses?: string[];
     page?: number;
     limit?: number;
     catalog?: boolean;

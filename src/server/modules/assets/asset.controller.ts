@@ -22,25 +22,47 @@ export class AssetController {
       const session = await requireActor();
       const url = new URL(request.url);
       const { parseIncludeSandbox } = await import("@/server/shared/sandbox");
-      const data = await this.assetService.listAssets(
-        {
+      const pageParam = url.searchParams.get("page");
+      const limitParam = url.searchParams.get("limit");
+      const query = {
           status: url.searchParams.get("status") ?? undefined,
           modelId: url.searchParams.get("modelId") ?? undefined,
           category: url.searchParams.get("category") ?? undefined,
           classification: url.searchParams.get("classification") ?? undefined,
+          categories:
+            url.searchParams.getAll("category").length > 0
+              ? url.searchParams.getAll("category")
+              : undefined,
+          statuses:
+            url.searchParams.getAll("status").length > 0
+              ? url.searchParams.getAll("status")
+              : undefined,
+          classifications:
+            url.searchParams.getAll("classification").length > 0
+              ? url.searchParams.getAll("classification")
+              : undefined,
           search: url.searchParams.get("search") ?? undefined,
           assignmentType: url.searchParams.get("assignmentType") ?? undefined,
           availableOnly:
             url.searchParams.get("availableOnly") ?? undefined,
           catalog: url.searchParams.get("catalog") ?? undefined,
+          sortBy: url.searchParams.get("sortBy") ?? undefined,
+          sortOrder: url.searchParams.get("sortOrder") ?? undefined,
+          page: pageParam ? parseInt(pageParam, 10) : undefined,
+          limit: limitParam ? parseInt(limitParam, 10) : undefined,
           includeSandbox: parseIncludeSandbox(
             url.searchParams.get("includeSandbox"),
             session.role
           ),
-        },
-        session.tenantId,
-        session
-      );
+      };
+      const data =
+        limitParam != null
+          ? await this.assetService.listAssetsPaginated(
+              query,
+              session.tenantId,
+              session
+            )
+          : await this.assetService.listAssets(query, session.tenantId, session);
       return ok(data);
     } catch (error) {
       return handleError(error);

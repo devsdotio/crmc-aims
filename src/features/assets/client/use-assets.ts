@@ -86,10 +86,36 @@ export type AssetsListFilters = {
   search?: string;
   category?: string;
   classification?: string;
+  categories?: string[];
+  statuses?: string[];
+  classifications?: string[];
   availableOnly?: boolean;
   assignmentType?: "borrowable" | "assignable" | "fixed";
   modelId?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: "name" | "code" | "date";
+  sortOrder?: "asc" | "desc";
 };
+
+export function useAssetsPaginatedQuery(
+  filters: AssetsListFilters & { page: number; limit: number }
+): UseQueryResult<
+  import("@/types/filters").PaginatedResponse<Asset> & {
+    assignmentTypeCounts: Record<
+      "all" | "borrowable" | "assignable" | "fixed",
+      number
+    >;
+  },
+  Error
+> {
+  const { enabled = true, ...listFilters } = filters;
+  return useQuery({
+    queryKey: assetQueryKeys.list(listFilters),
+    queryFn: () => assetsApi.listAssetsPage(listFilters),
+    enabled,
+  });
+}
 
 export function useAssetsQuery(
   status?: AssetStatus,

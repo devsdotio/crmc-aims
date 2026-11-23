@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/server/db";
 import type { DbSession } from "@/server/db/transaction";
@@ -129,12 +129,7 @@ export class AssetRepository implements IAssetRepository {
     return Number(row?.val ?? 0);
   }
 
-  async findMany(
-    filters?: ListAssetsFilters,
-    session?: DbSession,
-    tenantId?: string
-  ): Promise<AssetRow[]> {
-    const db = this.db(session);
+  private listConditions(filters: ListAssetsFilters | undefined, tenantId?: string) {
     const resolvedTenantId = tenantId ?? getTenantContext()?.tenantId;
     const conditions = [];
 
@@ -142,16 +137,26 @@ export class AssetRepository implements IAssetRepository {
       conditions.push(eq(assets.tenantId, resolvedTenantId));
     }
 
-    if (filters?.status) {
+    if (filters?.statuses && filters.statuses.length > 0) {
+      conditions.push(inArray(assets.status, filters.statuses as AssetRow["status"][]));
+    } else if (filters?.status) {
       conditions.push(eq(assets.status, filters.status));
     }
     if (filters?.modelId) {
       conditions.push(eq(assets.modelId, filters.modelId));
     }
-    if (filters?.category?.trim()) {
+    if (filters?.categories && filters.categories.length > 0) {
+      conditions.push(inArray(assets.category, filters.categories));
+    } else if (filters?.category?.trim()) {
       conditions.push(eq(assets.category, filters.category.trim()));
     }
-    if (filters?.classification?.trim()) {
+    if (filters?.classifications && filters.classifications.length > 0) {
+      const classMatches = filters.classifications.map(
+        (className) =>
+          sql`lower(trim(${assets.classification})) = ${className.trim().toLowerCase()}`
+      );
+      conditions.push(or(...classMatches)!);
+    } else if (filters?.classification?.trim()) {
       conditions.push(
         sql`lower(${assets.classification}) = ${filters.classification.trim().toLowerCase()}`
       );
@@ -163,7 +168,6 @@ export class AssetRepository implements IAssetRepository {
       conditions.push(eq(assets.status, "active"));
       conditions.push(ne(assets.assignmentType, "fixed"));
       conditions.push(isNull(assets.currentHolder));
-      // Must match release checks: open project or borrow custody blocks issue/assign.
       conditions.push(
         sql`not exists (
           select 1 from ${projectAssetAssignments}
@@ -212,13 +216,92 @@ export class AssetRepository implements IAssetRepository {
             )!
       );
     }
+
+    return conditions.length > 0 ? and(...conditions) : undefined;
+  }
+
+  async countGroupedByAssignmentType(
+    filters: ListAssetsFilters | undefined,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<Record<"borrowable" | "assignable" | "fixed", number>> {
+    const db = this.db(session);
+    const withoutAssignment: ListAssetsFilters = { ...(filters ?? {}) };
+    delete withoutAssignment.assignmentType;
+    const whereClause = this.listConditions(withoutAssignment, tenantId);
+
+    const rows = await db
+      .select({
+        assignmentType: assets.assignmentType,
+        value: count(),
+      })
+      .from(assets)
+      .where(whereClause)
+      .groupBy(assets.assignmentType);
+
+    const tallies = { borrowable: 0, assignable: 0, fixed: 0 };
+    for (const row of rows) {
+      if (
+        row.assignmentType === "borrowable" ||
+        row.assignmentType === "assignable" ||
+        row.assignmentType === "fixed"
+      ) {
+        tallies[row.assignmentType] = Number(row.value ?? 0);
+      }
+    }
+    return tallies;
+  }
+
+  async findMany(
+    filters?: ListAssetsFilters,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<AssetRow[]> {
+    const result = await this.findManyWithMeta(filters, session, tenantId);
+    return result.rows;
+  }
+
+  async findManyWithMeta(
+    filters?: ListAssetsFilters,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<{ rows: AssetRow[]; total: number }> {
+    const db = this.db(session);
+    const whereClause = this.listConditions(filters, tenantId);
+
+    const [{ value: totalCount }] = await db
+      .select({ value: count() })
+      .from(assets)
+      .where(whereClause);
+
+    const total = Number(totalCount ?? 0);
+    const sortBy = filters?.sortBy ?? "name";
+    const sortOrder = filters?.sortOrder ?? "asc";
+    const sortDir = sortOrder === "desc" ? desc : asc;
+    const orderColumn =
+      sortBy === "code"
+        ? assets.assetCode
+        : sortBy === "date"
+          ? assets.lastUpdated
+          : assets.name;
+
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit;
     const base = db
       .select(assetListColumns)
       .from(assets)
-      .orderBy(asc(assets.createdAt));
-    const rows =
-      conditions.length === 0 ? await base : await base.where(and(...conditions));
-    return rows.map(withEmptyMaintenanceHistory);
+      .where(whereClause)
+      .orderBy(sortDir(orderColumn), asc(assets.assetCode));
+
+    const rawRows =
+      limit !== undefined
+        ? await base.limit(limit).offset((page - 1) * limit)
+        : await base;
+
+    return {
+      rows: rawRows.map(withEmptyMaintenanceHistory),
+      total,
+    };
   }
 
   async findById(id: string, session?: DbSession, tenantId?: string): Promise<AssetRow | null> {

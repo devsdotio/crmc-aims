@@ -236,10 +236,17 @@ export class ConsumableService {
       return { data: [], total: 0, page, limit, totalPages: 0 };
     }
 
+    const categoryClasses =
+      filters.categoryClasses && filters.categoryClasses.length > 0
+        ? filters.categoryClasses
+        : filters.categoryClass
+          ? [filters.categoryClass]
+          : undefined;
+
     const result = await this.repo.list({
       category: filters.category,
       classification: filters.classification,
-      categoryClass: filters.categoryClass,
+      categoryClasses,
       search: filters.search,
       stockLevel:
         filters.stockLevel && filters.stockLevel !== "all"
@@ -249,6 +256,7 @@ export class ConsumableService {
       limit: filters.limit,
       includeSandbox: filters.includeSandbox === true,
       catalogBrowse: filters.catalog === true,
+      sortBy: filters.sortBy,
     }, undefined, tenantId);
 
     let dtos = result.data.map(toDTO);

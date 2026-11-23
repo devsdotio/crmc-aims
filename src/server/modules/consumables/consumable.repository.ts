@@ -129,10 +129,12 @@ export class ConsumableRepository implements IConsumableRepository {
             )!
       );
     }
-    if (filters.categoryClass?.trim()) {
-      conditions.push(
-        sql`lower(${consumables.categoryClass}) = ${filters.categoryClass.trim().toLowerCase()}`
+    if (filters.categoryClasses && filters.categoryClasses.length > 0) {
+      const classMatches = filters.categoryClasses.map(
+        (className) =>
+          sql`lower(trim(${consumables.categoryClass})) = ${className.trim().toLowerCase()}`
       );
+      conditions.push(or(...classMatches)!);
     }
     if (filters.search?.trim()) {
       const q = `%${filters.search.trim()}%`;
@@ -140,7 +142,9 @@ export class ConsumableRepository implements IConsumableRepository {
         or(
           ilike(consumables.name, q),
           ilike(consumables.itemCode, q),
-          ilike(consumables.location, q)
+          ilike(consumables.location, q),
+          ilike(consumables.category, q),
+          ilike(consumables.categoryClass, q)
         )!
       );
     }
@@ -168,16 +172,36 @@ export class ConsumableRepository implements IConsumableRepository {
     const limit = filters.limit ?? 50;
     const offset = (page - 1) * limit;
 
+    const sortBy =
+      filters.sortBy ?? (filters.catalogBrowse ? "name" : "qty");
+  const orderClauses =
+      sortBy === "name"
+        ? [asc(consumables.name)]
+        : sortBy === "updated"
+          ? [desc(consumables.lastRestocked), asc(consumables.name)]
+          : sortBy === "qty_desc"
+            ? [desc(availableSql), asc(consumables.name)]
+            : sortBy === "critical"
+              ? [
+                  asc(
+                    sql`case
+                      when ${availableSql} <= ${consumables.minThreshold} then 0
+                      when ${availableSql} <= (${consumables.minThreshold} * 1.2) then 1
+                      else 2
+                    end`
+                  ),
+                  asc(
+                    sql`${availableSql} / greatest(${consumables.minThreshold}, 1)`
+                  ),
+                  asc(consumables.name),
+                ]
+              : [asc(availableSql), asc(consumables.name)];
+
     const rows = await db
       .select(consumableListColumns)
       .from(consumables)
       .where(whereClause)
-      .orderBy(
-        filters.catalogBrowse
-          ? asc(consumables.name)
-          : asc(availableSql),
-        asc(consumables.name)
-      )
+      .orderBy(...orderClauses)
       .limit(limit)
       .offset(offset);
 

@@ -63,8 +63,10 @@ export function useConsumablesQuery(filters?: {
   classification?: ConsumableItem["classification"];
   stockLevel?: "all" | "healthy" | "low" | "critical";
   search?: string;
+  sortBy?: "qty" | "qty_desc" | "critical" | "name" | "updated";
   page?: number;
   limit?: number;
+  categoryClasses?: string[];
   catalog?: boolean;
   enabled?: boolean;
 }): UseQueryResult<
