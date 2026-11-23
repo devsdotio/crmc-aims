@@ -1,52 +1,67 @@
 import { describe, expect, it } from "vitest";
 
-import type { AssetLifecycleEvent } from "@/features/assets/client/assets-api";
 import { mapCustodyPrintEntries } from "@/components/reports/print/individual/map-custody-print-entries";
 
 describe("mapCustodyPrintEntries", () => {
-  it("merges borrow log rows and lifecycle release/return into holder names", () => {
+  it("emits one chronological row per borrow log with labels and department", () => {
     const custodyHistory = [
       {
-        id: "br-1",
+        id: "br-2",
+        logCode: "BL-2",
         borrowerName: "Jane Doe",
-        borrowedAt: "2025-06-01",
-        returnedAt: "2025-06-10",
+        borrowerEmail: "",
+        department: "CE (Civil Engineering)",
+        custodyKind: "borrow" as const,
+        purpose: "",
+        status: "returned",
+        borrowedAt: "2025-07-01T08:00:00.000Z",
+        expectedReturnDate: "2025-07-10",
+        returnedAt: "2025-07-09T08:00:00.000Z",
       },
-    ] as NonNullable<
-      Parameters<typeof mapCustodyPrintEntries>[0]
-    >;
-
-    const lifecycle = [
       {
-        id: "ev-1",
-        eventType: "released",
-        createdAt: "2025-07-01T08:00:00.000Z",
-        toHolder: "John Smith",
-        payload: { custodyKind: "assignment", assignedToName: "John Smith" },
+        id: "br-1",
+        logCode: "BL-1",
+        borrowerName: "John Smith",
+        borrowerEmail: "",
+        department: "IT Department",
+        custodyKind: "assignment" as const,
+        purpose: "",
+        status: "returned",
+        borrowedAt: "2025-06-01T08:00:00.000Z",
+        expectedReturnDate: null,
+        returnedAt: "2025-06-10T08:00:00.000Z",
       },
-    ] as unknown as AssetLifecycleEvent[];
+    ];
 
-    const entries = mapCustodyPrintEntries(custodyHistory, lifecycle);
+    const entries = mapCustodyPrintEntries(custodyHistory, {
+      assignmentType: "assignable",
+    });
     expect(entries).toHaveLength(2);
-    expect(entries.map((e) => e.holderName).sort()).toEqual([
-      "Jane Doe",
-      "John Smith",
-    ]);
-    expect(entries.find((e) => e.holderName === "Jane Doe")?.endedAt).toBe(
-      "Jun 10, 2025"
-    );
+    expect(entries[0].holderName).toBe("John Smith");
+    expect(entries[0].personLabel).toBe("Assign to");
+    expect(entries[0].department).toBe("IT Department");
+    expect(entries[1].holderName).toBe("Jane Doe");
+    expect(entries[1].personLabel).toBe("Received by");
   });
 
-  it("skips lifecycle rows without a resolvable holder name", () => {
-    const lifecycle = [
-      {
-        id: "ev-2",
-        eventType: "released",
-        createdAt: "2025-07-01T08:00:00.000Z",
-        payload: {},
-      },
-    ] as unknown as AssetLifecycleEvent[];
-
-    expect(mapCustodyPrintEntries([], lifecycle)).toHaveLength(0);
+  it("infers assignment label from asset type when custody kind is missing on legacy rows", () => {
+    const entries = mapCustodyPrintEntries(
+      [
+        {
+          id: "legacy",
+          logCode: "BL-9",
+          borrowerName: "Alex Tan",
+          borrowerEmail: "",
+          department: "Registrar",
+          purpose: "",
+          status: "active",
+          borrowedAt: "2025-08-01T08:00:00.000Z",
+          expectedReturnDate: null,
+          returnedAt: null,
+        },
+      ],
+      { assignmentType: "assignable" }
+    );
+    expect(entries[0]?.personLabel).toBe("Assign to");
   });
 });

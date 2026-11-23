@@ -426,7 +426,9 @@ export function IndividualAssetPrintableReport({
           <table className="w-full border-collapse text-[10px] table-auto">
             <thead>
               <tr className="border-b border-black bg-white text-[9.5px] font-bold uppercase tracking-wider text-black">
-                <th className="py-1.5 px-3 text-left border-r border-black/30">Borrower / Assignee</th>
+                <th className="py-1.5 px-3 text-left border-r border-black/30">
+                  Custodian
+                </th>
                 <th className="py-1.5 px-3 text-left whitespace-nowrap w-28 border-r border-black/30">
                   From
                 </th>
@@ -436,8 +438,16 @@ export function IndividualAssetPrintableReport({
             <tbody className="divide-y divide-black/30 text-[10px] text-black">
               {custodyHistory.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="py-1.5 px-3 font-semibold border-r border-black/30 align-top">
-                    {entry.holderName}
+                  <td className="py-1.5 px-3 border-r border-black/30 align-top">
+                    <div className="text-[8px] font-bold uppercase tracking-wide text-black/80">
+                      {entry.personLabel}
+                    </div>
+                    <div className="font-semibold">{entry.holderName}</div>
+                    {entry.department ? (
+                      <div className="text-[9px] text-black/75 mt-0.5">
+                        {entry.department}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="py-1.5 px-3 font-mono whitespace-nowrap border-r border-black/30 align-top">
                     {entry.startedAt || "—"}

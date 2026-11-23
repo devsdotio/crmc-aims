@@ -183,6 +183,7 @@ export interface AssetDrilldownReport {
     borrowerName: string;
     borrowerEmail: string;
     department: string;
+    custodyKind?: "borrow" | "assignment";
     purpose: string;
     status: string;
     borrowedAt: string;

@@ -1,10 +1,15 @@
-import type { AssetLifecycleEvent } from "@/features/assets/client/assets-api";
 import type { AssetDrilldownReport } from "@/types/reports";
+import {
+  custodyAssigneeFieldLabel,
+  inferCustodyKind,
+} from "@/lib/custody-person-labels";
 
 export type IndividualAssetCustodyEntry = {
   id: string;
+  personLabel: "Assign to" | "Received by";
   holderName: string;
-  custodyKind: "borrow" | "assignment" | "project" | "other";
+  department: string | null;
+  custodyKind: "borrow" | "assignment";
   startedAt: string | null;
   endedAt: string | null;
 };
@@ -20,71 +25,45 @@ function formatIsoDay(iso?: string | null): string | null {
   });
 }
 
-function lifecycleHolderName(ev: AssetLifecycleEvent): string | null {
-  const payload = ev.payload ?? {};
-  const assigned =
-    typeof payload.assignedToName === "string"
-      ? payload.assignedToName.trim()
-      : "";
-  if (assigned) return assigned;
-  if (ev.toHolder?.trim()) return ev.toHolder.trim();
-  if (typeof payload.borrowerName === "string" && payload.borrowerName.trim()) {
-    return payload.borrowerName.trim();
-  }
-  return null;
-}
+type CustodyRow = AssetDrilldownReport["custodyHistory"][number];
 
+/**
+ * One printable row per borrow-log transaction (no lifecycle duplicates).
+ */
 export function mapCustodyPrintEntries(
-  custodyHistory: AssetDrilldownReport["custodyHistory"] = [],
-  lifecycleEvents: AssetLifecycleEvent[] = []
+  custodyHistory: CustodyRow[] = [],
+  options?: { assignmentType?: string | null }
 ): IndividualAssetCustodyEntry[] {
-  const entries: IndividualAssetCustodyEntry[] = [];
-  const seen = new Set<string>();
+  const defaultAssignmentType = options?.assignmentType ?? null;
+
+  const rows: Array<IndividualAssetCustodyEntry & { sortAt: string }> = [];
 
   for (const row of custodyHistory) {
     const holder = row.borrowerName?.trim();
     if (!holder) continue;
-    const key = `borrow:${row.id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    entries.push({
-      id: key,
+
+    const custodyKind = inferCustodyKind({
+      custodyKind: row.custodyKind,
+      assignmentType: defaultAssignmentType,
+      dueDate: row.expectedReturnDate,
+    });
+
+    rows.push({
+      id: row.id,
+      personLabel: custodyAssigneeFieldLabel({
+        custodyKind,
+        assignmentType: defaultAssignmentType,
+        dueDate: row.expectedReturnDate,
+      }),
       holderName: holder,
-      custodyKind: "borrow",
+      department: row.department?.trim() || null,
+      custodyKind,
       startedAt: formatIsoDay(row.borrowedAt),
       endedAt: formatIsoDay(row.returnedAt),
+      sortAt: row.borrowedAt,
     });
   }
 
-  for (const ev of lifecycleEvents) {
-    if (ev.eventType !== "released" && ev.eventType !== "returned") continue;
-    const holder = lifecycleHolderName(ev);
-    if (!holder) continue;
-    const payload = ev.payload ?? {};
-    const kind =
-      payload.custodyKind === "assignment" || payload.projectId
-        ? payload.projectId
-          ? "project"
-          : "assignment"
-        : payload.custodyKind === "borrow"
-          ? "borrow"
-          : "other";
-    const key = `lifecycle:${ev.id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    entries.push({
-      id: key,
-      holderName: holder,
-      custodyKind: kind,
-      startedAt: formatIsoDay(ev.createdAt),
-      endedAt: ev.eventType === "returned" ? formatIsoDay(ev.createdAt) : null,
-    });
-  }
-
-  return entries.sort((a, b) => {
-    const ta = a.startedAt ?? "";
-    const tb = b.startedAt ?? "";
-    if (ta !== tb) return ta.localeCompare(tb);
-    return a.holderName.localeCompare(b.holderName);
-  });
+  rows.sort((a, b) => a.sortAt.localeCompare(b.sortAt));
+  return rows.map(({ sortAt: _sortAt, ...entry }) => entry);
 }
