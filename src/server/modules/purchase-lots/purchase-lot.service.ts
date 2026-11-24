@@ -29,7 +29,7 @@ import { AuditLogService } from "@/server/modules/audit-logs/audit-logs.service"
 import { AUDIT_ENTITY } from "@/server/modules/audit-logs/audit-events";
 import { AssetModelRepository } from "@/server/modules/assets/asset.model.repository";
 import { CategoryRepository } from "@/server/modules/categories/category.repository";
-import { assetCategoryCodePrefix } from "@/lib/asset-category";
+import { resolveUniqueAssetCategoryCodePrefix } from "@/lib/asset-category";
 import { hasPoJustification } from "@/lib/po-purpose";
 import { resolvePurchaseUnit } from "@/lib/purchase-unit";
 import { formatQty, toQty } from "@/lib/qty";
@@ -674,7 +674,12 @@ export class PurchaseLotService {
     session: DbSession,
     tenantId?: string
   ): Promise<string> {
-    const prefix = assetCategoryCodePrefix(category || "Equipment");
+    const trimmed = (category || "Equipment").trim();
+    const rows = await this.taxonomy.listByType("asset", session, tenantId);
+    const prefix = resolveUniqueAssetCategoryCodePrefix(
+      trimmed,
+      rows.map((row) => row.name)
+    );
     const seq = await this.assetModels.firstAvailableSequenceForPrefix(
       prefix,
       session,
