@@ -51,21 +51,78 @@ const MAINTENANCE_FLAG_DOMAINS = [
   "auditLogs",
 ] as const satisfies readonly CacheDomain[];
 
-/** Lists are cached per status filter, so update each one that is loaded. */
+type AssetsPaginatedPage = import("@/types/filters").PaginatedResponse<Asset> & {
+  assignmentTypeCounts?: Record<
+    "all" | "borrowable" | "assignable" | "fixed",
+    number
+  >;
+};
+
+type AssetsListCache = Asset[] | AssetsPaginatedPage;
+
+function isAssetArrayCache(value: AssetsListCache): value is Asset[] {
+  return Array.isArray(value);
+}
+
+function isAssetsPaginatedCache(
+  value: AssetsListCache
+): value is AssetsPaginatedPage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "data" in value &&
+    Array.isArray(value.data)
+  );
+}
+
+function listStatusFromQueryKey(
+  queryKey: readonly unknown[]
+): AssetStatus | undefined {
+  const filters = queryKey[2] as { status?: AssetStatus } | undefined;
+  return filters?.status;
+}
+
+function listPageFromQueryKey(queryKey: readonly unknown[]): number | undefined {
+  const filters = queryKey[2] as { page?: number } | undefined;
+  return filters?.page;
+}
+
+/** Lists are cached per status filter (array or paginated page), so update each loaded one. */
 function updateCachedAssetLists(
   queryClient: ReturnType<typeof useQueryClient>,
   updater: (assets: Asset[], status?: AssetStatus) => Asset[]
 ) {
-  const entries = queryClient.getQueriesData<Asset[]>({
+  const entries = queryClient.getQueriesData<AssetsListCache>({
     queryKey: assetQueryKeys.lists(),
   });
 
-  entries.forEach(([queryKey, assets]) => {
-    if (!assets) return;
-    const status = (
-      queryKey[2] as { status?: AssetStatus } | undefined
-    )?.status;
-    queryClient.setQueryData<Asset[]>(queryKey, updater(assets, status));
+  entries.forEach(([queryKey, cached]) => {
+    if (!cached) return;
+    const status = listStatusFromQueryKey(queryKey);
+
+    if (isAssetArrayCache(cached)) {
+      queryClient.setQueryData<Asset[]>(queryKey, updater(cached, status));
+      return;
+    }
+
+    if (!isAssetsPaginatedCache(cached)) return;
+
+    const page = cached.page ?? listPageFromQueryKey(queryKey) ?? 1;
+    if (page !== 1) return;
+
+    const previous = cached.data;
+    const next = updater(previous, status);
+    if (next === previous) {
+      queryClient.setQueryData(queryKey, cached);
+      return;
+    }
+
+    const grew = next.length > previous.length;
+    queryClient.setQueryData<AssetsPaginatedPage>(queryKey, {
+      ...cached,
+      data: grew ? next.slice(0, cached.limit) : next,
+      total: grew ? cached.total + 1 : cached.total,
+    });
   });
 
   return entries;

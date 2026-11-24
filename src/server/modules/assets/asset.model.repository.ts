@@ -157,10 +157,11 @@ export class AssetModelRepository {
       conditions.push(eq(assets.tenantId, resolvedTenantId));
     }
 
-    const rows = await db
-      .select({ assetCode: assets.assetCode })
-      .from(assets)
-      .where(and(...conditions));
+    const rows =
+      (await db
+        .select({ assetCode: assets.assetCode })
+        .from(assets)
+        .where(and(...conditions))) ?? [];
 
     const used = new Set<number>();
     const re = new RegExp(
