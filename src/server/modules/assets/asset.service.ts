@@ -9,7 +9,7 @@ import type { ActorContext } from "@/server/shared/auth";
 import { isAssetOperatorRole } from "@/server/shared/roles";
 import { generateOperationalCode, todayDateString } from "@/server/shared/codes";
 import { parseScanPayload } from "@/server/shared/qr";
-import { assetCategoryCodePrefix } from "@/lib/asset-category";
+import { resolveUniqueAssetCategoryCodePrefix } from "@/lib/asset-category";
 import { resolvePurchaseUnit } from "@/lib/purchase-unit";
 import { withTransaction, type DbSession } from "@/server/db/transaction";
 import { BorrowLogService } from "@/server/modules/borrow-log/borrow-log.service";
@@ -299,6 +299,16 @@ export class AssetService {
     return { categoryName: found.name, classification: fromParent };
   }
 
+  private async resolveTenantAssetCategoryCodePrefix(
+    categoryName: string,
+    tenantId?: string,
+    session?: DbSession
+  ): Promise<string> {
+    const rows = await this.taxonomy.listByType("asset", session, tenantId);
+    const peerNames = rows.map((row) => row.name);
+    return resolveUniqueAssetCategoryCodePrefix(categoryName, peerNames);
+  }
+
   /** Next `{PREFIX}-{NNN}` — first free slot from 001 upward. */
   async peekNextAssetCode(categoryLabel: string, tenantId?: string): Promise<{
     assetCode: string;
@@ -308,7 +318,10 @@ export class AssetService {
       categoryLabel,
       tenantId
     );
-    const prefix = assetCategoryCodePrefix(categoryName);
+    const prefix = await this.resolveTenantAssetCategoryCodePrefix(
+      categoryName,
+      tenantId
+    );
     const assetCode = await this.nextAssetCodeForPrefix(prefix, undefined, tenantId);
     return { assetCode, prefix };
   }
@@ -634,7 +647,10 @@ export class AssetService {
         actor.tenantId,
         input.classification
       );
-    const codePrefix = assetCategoryCodePrefix(categoryName);
+    const codePrefix = await this.resolveTenantAssetCategoryCodePrefix(
+      categoryName,
+      actor.tenantId
+    );
     const preferredRaw = input.assetCode?.trim().toUpperCase() || null;
     const preferredCode =
       preferredRaw && assetCodeMatchesPrefix(preferredRaw, codePrefix)

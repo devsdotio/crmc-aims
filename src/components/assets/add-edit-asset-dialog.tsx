@@ -258,12 +258,18 @@ function AddEditAssetDialogForm({
   const noCategories = !categoriesLoading && assetCategories.length === 0;
 
   useEffect(() => {
-    if (isEditing || !category) return;
+    if (isEditing) return;
+    const trimmedCategory = category.trim();
+    if (!trimmedCategory) {
+      setCodeLoading(false);
+      setCodeError("");
+      return;
+    }
     let cancelled = false;
     setCodeLoading(true);
     setCodeError("");
     void assetsApi
-      .peekNextAssetCode(category)
+      .peekNextAssetCode(trimmedCategory)
       .then((result) => {
         if (cancelled) return;
         if (!result?.assetCode) {
@@ -289,8 +295,10 @@ function AddEditAssetDialogForm({
   }, [category, isEditing, codeAttempt]);
 
   useEffect(() => {
-    if (step !== 2 || isEditing || !category || assetCode) return;
-    setCodeAttempt((attempt) => attempt + 1);
+    if (isEditing || !category.trim() || assetCode) return;
+    if (step === 1 || step === 2) {
+      setCodeAttempt((attempt) => attempt + 1);
+    }
   }, [step, isEditing, category, assetCode]);
 
   useEffect(() => {
@@ -365,6 +373,23 @@ function AddEditAssetDialogForm({
       }
       if (!location.trim()) {
         fail("location-input", "Please enter the asset location.");
+        return true;
+      }
+    }
+    if (index === 1 && !isEditing) {
+      if (codeLoading) {
+        fail(
+          "asset-code",
+          "Still reserving an asset code. Wait a moment or use Try again."
+        );
+        return true;
+      }
+      if (!assetCode.trim()) {
+        fail(
+          "asset-code",
+          codeError ||
+            "Could not reserve an asset code for this category. Try again."
+        );
         return true;
       }
     }
@@ -873,7 +898,11 @@ function AddEditAssetDialogForm({
                       ? "Reserving…"
                       : assetCode
                         ? "Next available"
-                        : "Waiting for a category"}
+                        : !category.trim()
+                          ? "Waiting for a category"
+                          : codeError
+                            ? "Could not reserve"
+                            : "Reserving…"}
                 </span>
               </div>
               <input
@@ -883,15 +912,54 @@ function AddEditAssetDialogForm({
                 readOnly
                 tabIndex={-1}
                 disabled
+                aria-invalid={invalidField === "asset-code" || undefined}
+                aria-describedby={
+                  !isEditing && (codeError || invalidField === "asset-code")
+                    ? "asset-code-hint"
+                    : undefined
+                }
                 placeholder={
                   isEditing
                     ? ""
                     : codeLoading
                       ? "Reserving…"
-                      : "Choose a category to reserve a code."
+                      : !category.trim()
+                        ? "Choose a category to reserve a code."
+                        : codeError
+                          ? "Reservation failed"
+                          : "Reserving…"
                 }
-                className="w-full h-9 cursor-not-allowed select-none rounded-lg border border-border bg-bg-subtle px-3 text-xs font-mono font-semibold text-text-secondary"
+                className={cn(
+                  "w-full h-9 cursor-not-allowed select-none rounded-lg border bg-bg-subtle px-3 text-xs font-mono font-semibold text-text-secondary",
+                  invalidField === "asset-code"
+                    ? "border-status-outofservice"
+                    : "border-border"
+                )}
               />
+              {!isEditing && category.trim() && !assetCode && !codeLoading ? (
+                <div id="asset-code-hint" className="space-y-1.5">
+                  {codeError ? (
+                    <p className="text-[10px] text-status-outofservice-text">
+                      {codeError}
+                    </p>
+                  ) : null}
+                  {invalidField === "asset-code" && error ? (
+                    <p className="text-[10px] text-status-outofservice-text">
+                      {error}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearInvalid("asset-code");
+                      setCodeAttempt((attempt) => attempt + 1);
+                    }}
+                    className="cursor-pointer rounded-lg border border-border bg-bg px-2.5 py-1 text-[10px] font-semibold text-text hover:bg-bg-subtle"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         </FormSection>
