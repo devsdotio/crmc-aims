@@ -48,6 +48,7 @@ import {
 import {
   computePoDeleteImpact,
   deletePurchaseOrderWithRevert,
+  resolvePoMintedAssets,
 } from "./purchase-lot-delete-impact";
 import { applyDeliveredPurchaseLotLineEdit } from "./purchase-lot-delivered-line-edit";
 import type {
@@ -2426,8 +2427,10 @@ export class PurchaseLotService {
       if (costChanged) {
         await this.cascadeLotUnitCostChange(
           {
+            lot,
             lotId: lot.id,
             assetId: lot.assetId,
+            poNumber: derivePONumber(lot.lotCode, resolvedReference ?? lot.reference),
             previousUnitCost: formatMoney(lot.unitCost),
             nextUnitCost,
             tenantId: actor.tenantId,
@@ -3229,7 +3232,9 @@ export class PurchaseLotService {
    */
   private async cascadeLotUnitCostChange(
     args: {
+      lot: PurchaseLotRow;
       lotId: string;
+      poNumber: string;
       assetId?: string | null;
       previousUnitCost: string;
       nextUnitCost: string;
@@ -3237,7 +3242,7 @@ export class PurchaseLotService {
     },
     session: DbSession
   ): Promise<void> {
-    const { lotId, assetId, nextUnitCost, tenantId } = args;
+    const { lot, lotId, poNumber, assetId, nextUnitCost, tenantId } = args;
     const db = session ?? getDb();
 
     await db
@@ -3261,7 +3266,26 @@ export class PurchaseLotService {
       })
       .where(eq(consumableRequestReleaseAllocations.purchaseLotId, lotId));
 
-    if (assetId) {
+    if (lot.itemType === "asset") {
+      const minted = await resolvePoMintedAssets(lot, poNumber, session);
+      const targetIds =
+        minted.length > 0
+          ? minted.map((u) => u.id)
+          : assetId
+            ? [assetId]
+            : [];
+      for (const id of targetIds) {
+        await db
+          .update(assets)
+          .set({
+            value: nextUnitCost,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(eq(assets.id, id), byTenantId(assets.tenantId, tenantId))
+          );
+      }
+    } else if (assetId) {
       await db
         .update(assets)
         .set({
@@ -3335,11 +3359,18 @@ export class PurchaseLotService {
         ...(allocations ? { lotAllocations: allocations } : {}),
       };
 
+      const qty = Number(expense.quantity) || 0;
+      const nextDescription =
+        meta.purchaseLotId === lotId
+          ? `${lot.itemName} (${qty} × ₱${Number(nextUnitCost).toFixed(2)}) [PO: ${poNumber}]`
+          : expense.description;
+
       await db
         .update(projectExpenseLines)
         .set({
           amount: nextAmount,
           unitCost: nextUnit,
+          description: nextDescription,
           metadata: nextMeta,
           updatedAt: new Date(),
         })

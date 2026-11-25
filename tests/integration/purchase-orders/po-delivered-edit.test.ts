@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/server/db";
-import { consumables, purchaseLots, stockMovements } from "@/server/db/schema";
+import { assets, consumables, purchaseLots, stockMovements } from "@/server/db/schema";
 import { ConsumableService } from "@/server/modules/consumables/consumable.service";
 import {
   derivePONumber,
@@ -181,5 +181,50 @@ describeIntegration("purchase orders / delivered line edit", () => {
     await expect(
       pos.updatePurchaseOrder(lot.id, { quantity: 5 }, fx.actor)
     ).rejects.toThrow(/cannot be reduced/i);
+  });
+
+  it("propagates unit cost to every minted asset on a delivered asset line", async () => {
+    const purpose = testPoPurpose(fx.departmentName);
+    const [lot] = await pos.createPurchaseOrder(
+      {
+        poDate: "2026-10-04",
+        requestedBy: fx.actor.displayName,
+        departmentId: fx.departmentId,
+        supplierId: fx.supplierId,
+        purpose,
+        items: [
+          {
+            itemType: "asset",
+            name: "Cost Edit Printer",
+            category: fx.assetCategory,
+            assignmentType: "borrowable",
+            location: "Depot",
+            quantity: 2,
+            unitCost: 1000,
+            purpose,
+          },
+        ],
+      },
+      fx.actor
+    );
+
+    await pos.updatePOStatus(lot.id, { status: "delivered" }, fx.actor);
+    await pos.updatePurchaseOrder(lot.id, { unitCost: 1500 }, fx.actor);
+
+    const db = getDb();
+    const [row] = await db
+      .select()
+      .from(purchaseLots)
+      .where(eq(purchaseLots.id, lot.id));
+    const poNumber = derivePONumber(row.lotCode, row.reference);
+    const units = await resolvePoMintedAssets(row, poNumber);
+    expect(units.length).toBe(2);
+
+    const values = await db
+      .select({ value: assets.value })
+      .from(assets)
+      .where(eq(assets.tenantId, fx.actor.tenantId));
+    const mintedValues = values.filter((v) => Number(v.value) === 1500);
+    expect(mintedValues.length).toBe(2);
   });
 });
