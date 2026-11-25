@@ -474,7 +474,8 @@ export function EditPoLinesDialog({
             <div className="space-y-2 animate-in fade-in duration-200">
               <p className="text-xs text-text-secondary">
                 Update name, quantity, and unit cost for each line, then continue
-                to purpose assignment.
+                to purpose assignment. Delivered orders sync inventory, assets,
+                stock history, and project charges automatically.
               </p>
               <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
                 {visibleLines.map((li, idx) => {

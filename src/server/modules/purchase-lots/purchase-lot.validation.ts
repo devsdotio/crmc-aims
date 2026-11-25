@@ -218,7 +218,7 @@ export const updatePurchaseOrderSchema = z.object({
   receiptUrl: z.string().trim().nullable().optional(),
   purchasedOn: z.string().optional(),
   recordedByName: z.string().trim().nullable().optional(),
-  /** Name/qty: pending → ordered only. Unit cost: any status (incl. delivered / opening). */
+  /** Name/qty: pending → ordered, or delivered (with stock/asset cascade). Unit cost: any status. */
   itemName: z.string().trim().min(1).max(255).optional(),
   quantity: positiveQtySchema.optional(),
   unitCost: z
