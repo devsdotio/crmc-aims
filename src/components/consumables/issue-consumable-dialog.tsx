@@ -21,6 +21,7 @@ import {
 } from "@/lib/numeric-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { isInitialStockLot } from "@/types/grouped-purchase-order";
+import { useConsumableCatalogQuery } from "@/features/consumables/client/use-consumables";
 
 const ISSUE_TIMEOUT_MS = 60_000;
 
@@ -70,8 +71,20 @@ export function IssueConsumableDialog({
     [projects]
   );
 
+  const { data: catalogPage } = useConsumableCatalogQuery({
+    catalog: true,
+    classification: defaultClassification,
+    enabled: isOpen && !lockedItem,
+  });
+
   const stockedItems = useMemo(() => {
-    const list = allItems.length > 0 ? allItems : lockedItem ? [lockedItem] : [];
+    const catalogRows = catalogPage?.data ?? [];
+    const list =
+      lockedItem
+        ? [lockedItem]
+        : allItems.length > 0
+          ? allItems
+          : catalogRows;
     return list.filter((i) => {
       if (availableQty(i) <= 0) return false;
       if (!lockedItem && defaultClassification) {
@@ -79,7 +92,7 @@ export function IssueConsumableDialog({
       }
       return true;
     });
-  }, [allItems, lockedItem, defaultClassification]);
+  }, [allItems, lockedItem, defaultClassification, catalogPage?.data]);
 
   const itemLocked = Boolean(lockedItem);
   const [supplySearch, setSupplySearch] = useState("");

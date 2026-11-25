@@ -84,6 +84,51 @@ export class ConsumableRepository implements IConsumableRepository {
     return row ?? null;
   }
 
+  private async collectSequentialConsumableCodes(
+    year: number,
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<Set<number>> {
+    const db = this.db(session);
+    const pattern = `CON-${year}-%`;
+    const resolvedTenantId = tenantId ?? getTenantContext()?.tenantId;
+    const conditions = [ilike(consumables.itemCode, pattern)];
+    if (resolvedTenantId) {
+      conditions.push(eq(consumables.tenantId, resolvedTenantId));
+    }
+
+    const rows = await db
+      .select({ itemCode: consumables.itemCode })
+      .from(consumables)
+      .where(and(...conditions));
+
+    const used = new Set<number>();
+    const re = new RegExp(`^CON-${year}-(\\d{4})$`, "i");
+    for (const row of rows) {
+      const match = row.itemCode.match(re);
+      if (match?.[1]) {
+        const n = Number(match[1]);
+        if (Number.isFinite(n) && n > 0) used.add(n);
+      }
+    }
+    return used;
+  }
+
+  async firstAvailableConsumableSequence(
+    year = new Date().getUTCFullYear(),
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<number> {
+    const used = await this.collectSequentialConsumableCodes(
+      year,
+      session,
+      tenantId
+    );
+    let n = 1;
+    while (used.has(n)) n += 1;
+    return n;
+  }
+
   async findByCode(
     itemCode: string,
     session?: DbSession,
@@ -129,10 +174,12 @@ export class ConsumableRepository implements IConsumableRepository {
             )!
       );
     }
-    if (filters.categoryClass?.trim()) {
-      conditions.push(
-        sql`lower(${consumables.categoryClass}) = ${filters.categoryClass.trim().toLowerCase()}`
+    if (filters.categoryClasses && filters.categoryClasses.length > 0) {
+      const classMatches = filters.categoryClasses.map(
+        (className) =>
+          sql`lower(trim(${consumables.categoryClass})) = ${className.trim().toLowerCase()}`
       );
+      conditions.push(or(...classMatches)!);
     }
     if (filters.search?.trim()) {
       const q = `%${filters.search.trim()}%`;
@@ -140,7 +187,9 @@ export class ConsumableRepository implements IConsumableRepository {
         or(
           ilike(consumables.name, q),
           ilike(consumables.itemCode, q),
-          ilike(consumables.location, q)
+          ilike(consumables.location, q),
+          ilike(consumables.category, q),
+          ilike(consumables.categoryClass, q)
         )!
       );
     }
@@ -168,11 +217,36 @@ export class ConsumableRepository implements IConsumableRepository {
     const limit = filters.limit ?? 50;
     const offset = (page - 1) * limit;
 
+    const sortBy =
+      filters.sortBy ?? (filters.catalogBrowse ? "name" : "qty");
+  const orderClauses =
+      sortBy === "name"
+        ? [asc(consumables.name)]
+        : sortBy === "updated"
+          ? [desc(consumables.lastRestocked), asc(consumables.name)]
+          : sortBy === "qty_desc"
+            ? [desc(availableSql), asc(consumables.name)]
+            : sortBy === "critical"
+              ? [
+                  asc(
+                    sql`case
+                      when ${availableSql} <= ${consumables.minThreshold} then 0
+                      when ${availableSql} <= (${consumables.minThreshold} * 1.2) then 1
+                      else 2
+                    end`
+                  ),
+                  asc(
+                    sql`${availableSql} / greatest(${consumables.minThreshold}, 1)`
+                  ),
+                  asc(consumables.name),
+                ]
+              : [asc(availableSql), asc(consumables.name)];
+
     const rows = await db
       .select(consumableListColumns)
       .from(consumables)
       .where(whereClause)
-      .orderBy(asc(availableSql), asc(consumables.name))
+      .orderBy(...orderClauses)
       .limit(limit)
       .offset(offset);
 

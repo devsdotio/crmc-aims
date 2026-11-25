@@ -92,4 +92,18 @@ describeIntegration("assets / codes (integration)", () => {
     expect(retry.name).toBe("Printer B");
     expect(retry.status).toBe("active");
   });
+
+  it("ignores client codes outside the category prefix sequence", async () => {
+    const created = await assets.createAsset(
+      {
+        assetCode: `ASSET-${Date.now()}`,
+        name: "Stray client code",
+        category: fx.assetCategory,
+        location: "Depot",
+      },
+      fx.actor
+    );
+    expect(created.assetCode).toMatch(CP_CODE);
+    expect(created.assetCode).not.toMatch(/^ASSET-/i);
+  });
 });

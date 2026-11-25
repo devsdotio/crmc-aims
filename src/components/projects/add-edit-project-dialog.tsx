@@ -397,7 +397,18 @@ export function AddEditProjectDialog({
             />
           </div>
 
-          {form.status === "completed" && (
+          {project?.status === "completed" && (
+            <div className="flex items-start gap-2 text-[11px] text-accent bg-accent/10 border border-accent/25 rounded-lg p-2.5">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>
+                This project is closed out. Change <strong className="font-bold">Status</strong>{" "}
+                to Active, On hold, Draft, or Cancelled and save to reopen milestones,
+                expenses, and asset assignments.
+              </span>
+            </div>
+          )}
+
+          {form.status === "completed" && project?.status !== "completed" && (
             <div className="flex items-start gap-2 text-[11px] text-status-repair-text bg-status-repair-bg/15 border border-status-repair-bg/30 rounded-lg p-2.5">
               <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>Marking as completed will make this project read-only.</span>

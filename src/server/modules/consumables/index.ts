@@ -26,8 +26,13 @@ export class ConsumableController {
             category: url.searchParams.get("category") ?? undefined,
             classification: url.searchParams.get("classification") ?? undefined,
             categoryClass: url.searchParams.get("categoryClass") ?? undefined,
+            categoryClasses:
+              url.searchParams.getAll("categoryClass").length > 0
+                ? url.searchParams.getAll("categoryClass")
+                : undefined,
             stockLevel: url.searchParams.get("stockLevel") ?? undefined,
             search: url.searchParams.get("search") ?? undefined,
+            sortBy: url.searchParams.get("sortBy") ?? undefined,
             page: pageParam ? parseInt(pageParam, 10) : undefined,
             limit: limitParam ? parseInt(limitParam, 10) : undefined,
             catalog: url.searchParams.get("catalog") ?? undefined,
@@ -59,6 +64,15 @@ export class ConsumableController {
       const session = await requireAssetOperator();
       const body = await request.json();
       return created(await this.service.create(body, session.actor));
+    } catch (error) {
+      return handleError(error);
+    }
+  }
+
+  async peekNextItemCode(_request: NextRequest | Request) {
+    try {
+      const session = await requireAssetOperator();
+      return ok(await this.service.peekNextItemCode(session.actor.tenantId));
     } catch (error) {
       return handleError(error);
     }

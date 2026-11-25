@@ -1,8 +1,5 @@
 import type { ConsumableRow } from "@/server/db/schema";
-import {
-  generateOperationalCode,
-  todayDateString,
-} from "@/server/shared/codes";
+import { formatSequentialCode, todayDateString } from "@/server/shared/codes";
 import type { ActorContext } from "@/server/shared/auth";
 import {
   BadRequestError,
@@ -103,6 +100,22 @@ function toDTO(row: ConsumableRow): ConsumableDTO {
     // Stock ledger is stock_movements (Issue History). Do not grow JSONB history.
     history: [],
   };
+}
+
+const CON_CODE_ALLOC_ATTEMPTS = 12;
+
+function isPgUniqueViolation(error: unknown): boolean {
+  const candidates: unknown[] = [error];
+  if (typeof error === "object" && error !== null && "cause" in error) {
+    candidates.push((error as { cause: unknown }).cause);
+  }
+  return candidates.some(
+    (e) =>
+      typeof e === "object" &&
+      e !== null &&
+      "code" in e &&
+      String((e as { code: unknown }).code) === "23505"
+  );
 }
 
 export class ConsumableService {
@@ -236,10 +249,17 @@ export class ConsumableService {
       return { data: [], total: 0, page, limit, totalPages: 0 };
     }
 
+    const categoryClasses =
+      filters.categoryClasses && filters.categoryClasses.length > 0
+        ? filters.categoryClasses
+        : filters.categoryClass
+          ? [filters.categoryClass]
+          : undefined;
+
     const result = await this.repo.list({
       category: filters.category,
       classification: filters.classification,
-      categoryClass: filters.categoryClass,
+      categoryClasses,
       search: filters.search,
       stockLevel:
         filters.stockLevel && filters.stockLevel !== "all"
@@ -248,6 +268,8 @@ export class ConsumableService {
       page: filters.page,
       limit: filters.limit,
       includeSandbox: filters.includeSandbox === true,
+      catalogBrowse: filters.catalog === true,
+      sortBy: filters.sortBy,
     }, undefined, tenantId);
 
     let dtos = result.data.map(toDTO);
@@ -275,9 +297,44 @@ export class ConsumableService {
     return toDTO(row);
   }
 
+  async peekNextItemCode(tenantId?: string): Promise<{ itemCode: string }> {
+    const seq = await this.repo.firstAvailableConsumableSequence(
+      undefined,
+      undefined,
+      tenantId
+    );
+    return { itemCode: formatSequentialCode("CON", seq) };
+  }
+
+  private async nextConsumableItemCode(
+    preferredCode: string | null,
+    tx: DbSession,
+    tenantId: string
+  ): Promise<string> {
+    if (preferredCode) return preferredCode;
+    const seq = await this.repo.firstAvailableConsumableSequence(
+      undefined,
+      tx,
+      tenantId
+    );
+    return formatSequentialCode("CON", seq);
+  }
+
   async create(rawInput: unknown, actor: ActorContext): Promise<ConsumableDTO> {
     const input = createConsumableSchema.parse(rawInput);
-    const itemCode = input.itemCode?.trim() || generateOperationalCode("CON");
+    const preferredCode = input.itemCode?.trim() || null;
+
+    if (preferredCode) {
+      const exists = await this.repo.findByCode(
+        preferredCode,
+        undefined,
+        actor.tenantId
+      );
+      if (exists) {
+        throw new ConflictError(`Item code ${preferredCode} already exists.`);
+      }
+    }
+
     const { categoryName, categoryClass } =
       await this.resolveConsumableCategoryAndClass(
         input.category,
@@ -285,65 +342,96 @@ export class ConsumableService {
         input.categoryClass
       );
 
-    const exists = await this.repo.findByCode(itemCode, undefined, actor.tenantId);
-    if (exists) {
-      throw new ConflictError(`Item code ${itemCode} already exists.`);
-    }
-
-    const baseRow = {
-      tenantId: actor.tenantId,
-      itemCode,
-      name: input.name,
-      category: categoryName,
-      classification: input.classification,
-      categoryClass,
-      unit: input.unit,
-      minThreshold: formatQty(input.minThreshold),
-      location: input.location,
-      supplier: input.supplier ?? null,
-      notes: input.notes ?? null,
-      isSandbox: input.isSandbox ?? false,
-    };
-
-    if (input.currentQty <= 0) {
-      const row = await this.repo.create({
-        ...baseRow,
-        currentQty: formatQty(0),
-        lastRestocked: null,
-        history: [],
-      });
-      await this.auditLogs.log({
-        entityType: AUDIT_ENTITY.consumable,
-        entityId: row.itemCode,
-        action: "created",
-        actorName: actor.displayName,
-        actorUserId: actor.userId,
-        notes: `Created consumable ${row.itemCode} (${row.name}).`,
-        metadata: {
-          itemCode: row.itemCode,
-          category: row.category,
-          openingQty: 0,
-        },
-      });
-      return toDTO(row);
-    }
-
-    // Opening qty > 0 must create a costed lot. Persist the SKU at qty 0 first so a
-    // failed lot never leaves on-hand stock that cannot be issued.
     const openingUnitCost =
-      typeof input.unitCost === "number"
-        ? input.unitCost
-        : Number(input.unitCost);
-    if (!Number.isFinite(openingUnitCost) || openingUnitCost <= 0) {
-      throw new BadRequestError(
-        "Unit cost must be greater than zero when adding initial stock."
-      );
+      input.currentQty > 0
+        ? typeof input.unitCost === "number"
+          ? input.unitCost
+          : Number(input.unitCost)
+        : NaN;
+    if (input.currentQty > 0) {
+      if (!Number.isFinite(openingUnitCost) || openingUnitCost <= 0) {
+        throw new BadRequestError(
+          "Unit cost must be greater than zero when adding initial stock."
+        );
+      }
     }
 
-    return withTransaction(async (tx) => {
+  const attempts = preferredCode ? 1 : CON_CODE_ALLOC_ATTEMPTS;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const usePreferred = attempt === 0 ? preferredCode : null;
+    try {
+      if (input.currentQty <= 0) {
+        return await withTransaction(async (tx) => {
+          const itemCode = await this.nextConsumableItemCode(
+            usePreferred,
+            tx,
+            actor.tenantId
+          );
+          const row = await this.repo.create(
+            {
+              tenantId: actor.tenantId,
+              itemCode,
+              name: input.name,
+              category: categoryName,
+              classification: input.classification,
+              categoryClass,
+              unit: input.unit,
+              minThreshold: formatQty(input.minThreshold),
+              location: input.location,
+              supplier: input.supplier ?? null,
+              notes: input.notes ?? null,
+              isSandbox: input.isSandbox ?? false,
+              currentQty: formatQty(0),
+              lastRestocked: null,
+              history: [],
+            },
+            tx
+          );
+          await this.auditLogs.log(
+            {
+              entityType: AUDIT_ENTITY.consumable,
+              entityId: row.itemCode,
+              action: "created",
+              actorName: actor.displayName,
+              actorUserId: actor.userId,
+              notes: `Created consumable ${row.itemCode} (${row.name}).`,
+              metadata: {
+                itemCode: row.itemCode,
+                category: row.category,
+                openingQty: 0,
+              },
+            },
+            tx
+          );
+          return toDTO(row);
+        });
+      }
+
+      // Opening qty > 0 must create a costed lot. Persist the SKU at qty 0 first so a
+      // failed lot never leaves on-hand stock that cannot be issued.
+      return await withTransaction(async (tx) => {
+        const itemCode = await this.nextConsumableItemCode(
+          usePreferred,
+          tx,
+          actor.tenantId
+        );
+
       const row = await this.repo.create(
         {
-          ...baseRow,
+          tenantId: actor.tenantId,
+          itemCode,
+          name: input.name,
+          category: categoryName,
+          classification: input.classification,
+          categoryClass,
+          unit: input.unit,
+          minThreshold: formatQty(input.minThreshold),
+          location: input.location,
+          supplier: input.supplier ?? null,
+          notes: input.notes ?? null,
+          isSandbox: input.isSandbox ?? false,
           currentQty: formatQty(0),
           lastRestocked: null,
           history: [],
@@ -416,7 +504,24 @@ export class ConsumableService {
       );
 
       return toDTO(next);
-    });
+      });
+    } catch (error) {
+      lastError = error;
+      if (!preferredCode && isPgUniqueViolation(error)) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  if (isPgUniqueViolation(lastError)) {
+    throw new ConflictError(
+      "Could not allocate a unique consumable item code. Please try again."
+    );
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new ConflictError("Item code already exists.");
   }
 
   /**
@@ -909,7 +1014,14 @@ export class ConsumableService {
         );
         lotAllocations.push(result.allocation);
       } else {
-        // Correction lot (found stock / uncosted correction)
+        // Correction lot (found stock / uncosted correction) — not a filed PO.
+        const correctionNotes = [
+          "Stock correction lot",
+          input.reason.trim(),
+          input.notes?.trim(),
+        ]
+          .filter(Boolean)
+          .join(" — ");
         const lot = await this.purchaseLots.recordLot(
           {
             tenantId: actor.tenantId,
@@ -921,8 +1033,8 @@ export class ConsumableService {
             quantity: input.quantityChange,
             unitCost: input.unitCost ?? "0.00",
             purchasedOn: todayDateString(),
-            reference: input.reason,
-            notes: input.notes ?? "Stock correction lot",
+            reference: "Stock adjustment",
+            notes: correctionNotes,
             recordedByUserId: actor.userId,
             recordedByName: actor.displayName,
           },

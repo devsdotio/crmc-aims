@@ -9,7 +9,7 @@ import type { ActorContext } from "@/server/shared/auth";
 import { isAssetOperatorRole } from "@/server/shared/roles";
 import { generateOperationalCode, todayDateString } from "@/server/shared/codes";
 import { parseScanPayload } from "@/server/shared/qr";
-import { assetCategoryCodePrefix } from "@/lib/asset-category";
+import { resolveUniqueAssetCategoryCodePrefix } from "@/lib/asset-category";
 import { resolvePurchaseUnit } from "@/lib/purchase-unit";
 import { withTransaction, type DbSession } from "@/server/db/transaction";
 import { BorrowLogService } from "@/server/modules/borrow-log/borrow-log.service";
@@ -129,6 +129,14 @@ function parseValue(value: string | null): number | undefined {
 
 function padSeq(n: number, width = 3): string {
   return String(n).padStart(width, "0");
+}
+
+function assetCodeMatchesPrefix(code: string, prefix: string): boolean {
+  const re = new RegExp(
+    `^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+$`,
+    "i"
+  );
+  return re.test(code);
 }
 
 const ASSET_CODE_ALLOC_ATTEMPTS = 12;
@@ -291,6 +299,16 @@ export class AssetService {
     return { categoryName: found.name, classification: fromParent };
   }
 
+  private async resolveTenantAssetCategoryCodePrefix(
+    categoryName: string,
+    tenantId?: string,
+    session?: DbSession
+  ): Promise<string> {
+    const rows = await this.taxonomy.listByType("asset", session, tenantId);
+    const peerNames = rows.map((row) => row.name);
+    return resolveUniqueAssetCategoryCodePrefix(categoryName, peerNames);
+  }
+
   /** Next `{PREFIX}-{NNN}` — first free slot from 001 upward. */
   async peekNextAssetCode(categoryLabel: string, tenantId?: string): Promise<{
     assetCode: string;
@@ -300,7 +318,10 @@ export class AssetService {
       categoryLabel,
       tenantId
     );
-    const prefix = assetCategoryCodePrefix(categoryName);
+    const prefix = await this.resolveTenantAssetCategoryCodePrefix(
+      categoryName,
+      tenantId
+    );
     const assetCode = await this.nextAssetCodeForPrefix(prefix, undefined, tenantId);
     return { assetCode, prefix };
   }
@@ -318,12 +339,35 @@ export class AssetService {
     return `${prefix}-${padSeq(seq)}`;
   }
 
-  async listAssets(
+  private resolveListAssetFilters(
     rawQuery: unknown,
-    tenantId?: string,
     actor?: ActorContext
-  ): Promise<AssetDTOWithMeta[]> {
-    const filters: ListAssetsFilters = listAssetsQuerySchema.parse(rawQuery ?? {});
+  ): ListAssetsFilters {
+    const parsed = listAssetsQuerySchema.parse(rawQuery ?? {});
+    const filters: ListAssetsFilters = {
+      ...parsed,
+      statuses:
+        parsed.statuses && parsed.statuses.length > 0
+          ? (parsed.statuses as ListAssetsFilters["statuses"])
+          : parsed.status
+            ? [parsed.status]
+            : undefined,
+      categories:
+        parsed.categories && parsed.categories.length > 0
+          ? parsed.categories
+          : parsed.category
+            ? [parsed.category]
+            : undefined,
+      classifications:
+        parsed.classifications && parsed.classifications.length > 0
+          ? parsed.classifications
+          : parsed.classification
+            ? [parsed.classification]
+            : undefined,
+      status: undefined,
+      category: undefined,
+      classification: undefined,
+    };
 
     if (actor?.role === "borrower") {
       // Never trust client department filters — session only.
@@ -339,13 +383,77 @@ export class AssetService {
       }
     }
 
-    const rows = await this.assetRepository.findMany(filters, undefined, tenantId);
+    return filters;
+  }
+
+  async listAssets(
+    rawQuery: unknown,
+    tenantId?: string,
+    actor?: ActorContext
+  ): Promise<AssetDTOWithMeta[]> {
+    const filters = this.resolveListAssetFilters(rawQuery, actor);
+    const rows = await this.assetRepository.findMany(
+      filters,
+      undefined,
+      tenantId
+    );
+    const dtos = await this.withOpenProjectCustodyHolders(
+      rows.map((row) => toAssetDTO(row)),
+      tenantId
+    );
+    return dtos.map((d) => redactAssetForActor(d, actor));
+  }
+
+  async listAssetsPaginated(
+    rawQuery: unknown,
+    tenantId?: string,
+    actor?: ActorContext
+  ): Promise<
+    import("@/types/filters").PaginatedResponse<AssetDTOWithMeta> & {
+      assignmentTypeCounts: Record<
+        "all" | "borrowable" | "assignable" | "fixed",
+        number
+      >;
+    }
+  > {
+    const filters = this.resolveListAssetFilters(rawQuery, actor);
+    if (!filters.limit) {
+      throw new BadRequestError("limit is required for paginated asset lists.");
+    }
+
+    const { rows, total } = await this.assetRepository.findManyWithMeta(
+      filters,
+      undefined,
+      tenantId
+    );
     const dtos = await this.withOpenProjectCustodyHolders(
       rows.map((row) => toAssetDTO(row)),
       tenantId
     );
 
-    return dtos.map((d) => redactAssetForActor(d, actor));
+    const redacted = dtos.map((d) => redactAssetForActor(d, actor));
+
+    const page = filters.page ?? 1;
+    const limit = filters.limit;
+    const grouped = await this.assetRepository.countGroupedByAssignmentType(
+      filters,
+      undefined,
+      tenantId
+    );
+
+    return {
+      data: redacted,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      assignmentTypeCounts: {
+        all: grouped.borrowable + grouped.assignable + grouped.fixed,
+        borrowable: grouped.borrowable,
+        assignable: grouped.assignable,
+        fixed: grouped.fixed,
+      },
+    };
   }
 
   async getAssetById(
@@ -539,8 +647,15 @@ export class AssetService {
         actor.tenantId,
         input.classification
       );
-    const codePrefix = assetCategoryCodePrefix(categoryName);
-    const preferredCode = input.assetCode?.trim().toUpperCase() || null;
+    const codePrefix = await this.resolveTenantAssetCategoryCodePrefix(
+      categoryName,
+      actor.tenantId
+    );
+    const preferredRaw = input.assetCode?.trim().toUpperCase() || null;
+    const preferredCode =
+      preferredRaw && assetCodeMatchesPrefix(preferredRaw, codePrefix)
+        ? preferredRaw
+        : null;
 
     if (input.supplierId) {
       const supplier = await this.suppliers.findById(

@@ -4,11 +4,12 @@ import { useState, useMemo, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus, QrCode } from "lucide-react";
 import {
-  useAssetsQuery,
+  useAssetsPaginatedQuery,
   useCreateAssetMutation,
   useUpdateAssetMutation,
   useDeleteAssetMutation,
 } from "@/features/assets/client/use-assets";
+import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
 import { useCategoryStyleMap } from "@/features/categories/client/use-categories";
 import type { Asset, ViewMode, AssetFilterState, AssetStatus } from "@/types/assets";
 import { AssetFilters } from "@/components/assets/asset-filters";
@@ -28,7 +29,7 @@ import { QueryErrorBanner } from "@/components/shared/query-error-banner";
 import { OperatorReadOnlyBanner } from "@/components/shared/operator-read-only-banner";
 import { useToast } from "@/components/providers/toast-context";
 import { useAssetOperator } from "@/hooks/use-asset-operator";
-import { isAssetAvailableForRequest } from "@/lib/assets-custody";
+const ASSETS_PAGE_SIZE = 50;
 
 function AssetsViewContent() {
   const searchParams = useSearchParams();
@@ -48,29 +49,88 @@ function AssetsViewContent() {
     sortOrder: "asc",
   });
 
-  const serverStatus =
-    filters.statuses.length === 1 ? filters.statuses[0] : undefined;
-  const serverCategory =
-    filters.categories.length === 1 ? filters.categories[0] : undefined;
-  const serverClassification =
-    filters.classifications.length === 1
-      ? filters.classifications[0]
-      : undefined;
+  const [listPage, setListPage] = useState(1);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const handle = window.setTimeout(
+      () => setDebouncedSearch((filters.searchQuery ?? "").trim()),
+      300
+    );
+    return () => window.clearTimeout(handle);
+  }, [filters.searchQuery]);
+
+  useEffect(() => {
+    setListPage(1);
+  }, [
+    debouncedSearch,
+    filters.categories,
+    filters.classifications,
+    filters.statuses,
+    filters.availability,
+    filters.assignmentType,
+    filters.sortBy,
+    filters.sortOrder,
+  ]);
+
+  const sortOrder =
+    filters.sortBy === "name" ? filters.sortOrder : ("asc" as const);
+  const listFilters = useMemo(
+    () => ({
+      page: listPage,
+      limit: ASSETS_PAGE_SIZE,
+      search: debouncedSearch || undefined,
+      categories:
+        filters.categories.length > 0 ? filters.categories : undefined,
+      classifications:
+        filters.classifications.length > 0
+          ? filters.classifications
+          : undefined,
+      statuses: filters.statuses.length > 0 ? filters.statuses : undefined,
+      availableOnly: filters.availability === "available" ? true : undefined,
+      assignmentType:
+        filters.assignmentType !== "all" ? filters.assignmentType : undefined,
+      sortBy: filters.sortBy,
+      sortOrder:
+        filters.sortBy === "date"
+          ? ("desc" as const)
+          : sortOrder,
+    }),
+    [
+      listPage,
+      debouncedSearch,
+      filters.categories,
+      filters.classifications,
+      filters.statuses,
+      filters.availability,
+      filters.assignmentType,
+      filters.sortBy,
+      filters.sortOrder,
+      sortOrder,
+    ]
+  );
 
   const {
-    data: assets = [],
+    data: pageData,
     isLoading,
     isError,
     error,
     refetch,
-  } = useAssetsQuery(serverStatus, {
-    search: filters.searchQuery?.trim() || undefined,
-    category: serverCategory,
-    classification: serverClassification,
-    availableOnly: filters.availability === "available" ? true : undefined,
-    assignmentType:
-      filters.assignmentType !== "all" ? filters.assignmentType : undefined,
-  });
+  } = useAssetsPaginatedQuery(listFilters);
+
+  const assets = pageData?.data ?? [];
+  const listMeta = pageData ?? {
+    total: assets.length,
+    page: listPage,
+    limit: ASSETS_PAGE_SIZE,
+    totalPages: 1,
+    assignmentTypeCounts: {
+      all: assets.length,
+      borrowable: 0,
+      assignable: 0,
+      fixed: 0,
+    },
+  };
   const createMutation = useCreateAssetMutation();
   const updateMutation = useUpdateAssetMutation();
   const deleteMutation = useDeleteAssetMutation();
@@ -104,67 +164,11 @@ function AssetsViewContent() {
     }
   }, [searchParamQuery, assets]);
 
-  const filteredAssets = useMemo(() => {
-    const result = assets.filter((asset) => {
-      // Multi-select category/status/class still need client filtering; single
-      // values and search / availableOnly / assignmentType are applied server-side.
-      if (
-        filters.categories.length > 1 &&
-        !filters.categories.includes(asset.category)
-      ) {
-        return false;
-      }
-
-      if (
-        filters.classifications.length > 1 &&
-        !filters.classifications.some(
-          (c) =>
-            c.trim().toLowerCase() ===
-            (asset.classification || "").trim().toLowerCase()
-        )
-      ) {
-        return false;
-      }
-
-      if (
-        filters.statuses.length > 1 &&
-        !filters.statuses.includes(asset.status)
-      ) {
-        return false;
-      }
-
-      if (
-        filters.availability === "available" &&
-        !isAssetAvailableForRequest(asset)
-      ) {
-        return false;
-      }
-
-      if (
-        filters.assignmentType !== "all" &&
-        asset.assignmentType !== filters.assignmentType
-      ) {
-        return false;
-      }
-
-      return true;
-    });
-
-    result.sort((a, b) => {
-      if (filters.sortBy === "code") {
-        return a.assetCode.localeCompare(b.assetCode);
-      }
-      if (filters.sortBy === "date") {
-        return b.lastUpdated.localeCompare(a.lastUpdated);
-      }
-      return a.name.localeCompare(b.name);
-    });
-
-    return result;
-  }, [assets, filters]);
-
   const handleFilterChange = (updated: Partial<AssetFilterState>) => {
     setFilters((prev) => ({ ...prev, ...updated }));
+    if (!("searchQuery" in updated)) {
+      setListPage(1);
+    }
   };
 
   const handleResetFilters = () => {
@@ -178,17 +182,10 @@ function AssetsViewContent() {
       sortBy: "name",
       sortOrder: "asc",
     });
+    setListPage(1);
   };
 
-  const assignmentTypeCounts = useMemo(
-    () => ({
-      all: assets.length,
-      borrowable: assets.filter((a) => a.assignmentType === "borrowable").length,
-      assignable: assets.filter((a) => a.assignmentType === "assignable").length,
-      fixed: assets.filter((a) => a.assignmentType === "fixed").length,
-    }),
-    [assets]
-  );
+  const assignmentTypeCounts = listMeta.assignmentTypeCounts;
 
   const handleSaveAsset = async (assetData: Partial<Asset>) => {
     try {
@@ -224,7 +221,9 @@ function AssetsViewContent() {
         toast.success("Asset updated successfully.");
       } else {
         await createMutation.mutateAsync({
-          assetCode: assetData.assetCode || `ASSET-${Date.now()}`,
+          ...(assetData.assetCode?.trim()
+            ? { assetCode: assetData.assetCode.trim().toUpperCase() }
+            : {}),
           name: assetData.name || "New Asset",
           category: (assetData.category as string) || "",
           classification: assetData.classification,
@@ -278,7 +277,7 @@ function AssetsViewContent() {
               <span className="px-2 py-0.5 text-xs font-bold bg-bg-subtle text-text-secondary rounded-full border border-border">
                 {isLoading
                   ? "Loading items…"
-                  : `${filteredAssets.length} of ${assets.length} items`}
+                  : `${listMeta.total} items`}
               </span>
             </div>
             <p className="text-xs text-text-secondary mt-0.5">
@@ -316,8 +315,8 @@ function AssetsViewContent() {
           filters={filters}
           onFilterChange={handleFilterChange}
           onResetFilters={handleResetFilters}
-          totalAssetsCount={assets.length}
-          filteredAssetsCount={filteredAssets.length}
+          totalAssetsCount={listMeta.total}
+          filteredAssetsCount={listMeta.total}
           assignmentTypeCounts={assignmentTypeCounts}
         />
 
@@ -333,7 +332,7 @@ function AssetsViewContent() {
         <main className="flex-1 overflow-y-auto min-h-0 bg-bg">
           {viewMode === "grid" ? (
             <AssetGrid
-              assets={filteredAssets}
+              assets={assets}
               loading={isLoading && !isError}
               onSelect={setSelectedAsset}
               getCategoryStyle={getCategoryStyle}
@@ -341,7 +340,7 @@ function AssetsViewContent() {
             />
           ) : (
             <AssetTable
-              assets={filteredAssets}
+              assets={assets}
               loading={isLoading && !isError}
               onSelect={setSelectedAsset}
               getCategoryStyle={getCategoryStyle}
@@ -349,6 +348,14 @@ function AssetsViewContent() {
             />
           )}
         </main>
+
+        <ListPaginationFooter
+          page={listMeta.page}
+          limit={listMeta.limit}
+          total={listMeta.total}
+          totalPages={listMeta.totalPages}
+          onPageChange={setListPage}
+        />
       </div>
 
       <AssetDetailPanel

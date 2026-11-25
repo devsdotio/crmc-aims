@@ -16,6 +16,7 @@ export interface ProjectTableProps {
   onDelete: (project: Project) => void;
   onResetFilters?: () => void;
   onCreateProject?: () => void;
+  canManage?: boolean;
 }
 
 function SkeletonTableRow() {
@@ -88,6 +89,7 @@ export function ProjectTable({
   onDelete,
   onResetFilters,
   onCreateProject,
+  canManage = false,
 }: ProjectTableProps) {
   if (loading) {
     return (
@@ -159,6 +161,7 @@ export function ProjectTable({
               onSelect={onSelect}
               onEdit={onEdit}
               onDelete={onDelete}
+              canManage={canManage}
             />
           ))}
         </tbody>

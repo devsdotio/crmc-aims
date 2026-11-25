@@ -35,11 +35,20 @@ export type ListConsumableFilters = PaginationParams & {
   stockLevel?: "all" | "healthy" | "low" | "critical";
   search?: string;
   includeSandbox?: boolean;
+  /** Catalog pickers (PO file, request wizards): sort by name, not lowest on-hand first. */
+  catalogBrowse?: boolean;
+  categoryClasses?: string[];
+  sortBy?: "qty" | "qty_desc" | "critical" | "name" | "updated";
 };
 
 export interface IConsumableRepository {
   findById(id: string): Promise<ConsumableRow | null>;
   findByCode(itemCode: string): Promise<ConsumableRow | null>;
+  firstAvailableConsumableSequence(
+    year?: number,
+    session?: import("@/server/db/transaction").DbSession,
+    tenantId?: string
+  ): Promise<number>;
   list(filters?: ListConsumableFilters): Promise<PaginatedResponse<ConsumableRow>>;
   countYear(): Promise<number>;
   countLowStock(): Promise<number>;

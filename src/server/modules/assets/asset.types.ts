@@ -44,6 +44,11 @@ export interface ListAssetsFilters extends PaginationParams {
   borrowerSafeSearch?: boolean;
   /** Superadmin-only: include sandbox/testing catalog rows. */
   includeSandbox?: boolean;
+  categories?: string[];
+  statuses?: AssetStatus[];
+  classifications?: string[];
+  sortBy?: "name" | "code" | "date";
+  sortOrder?: "asc" | "desc";
 }
 
 /**
@@ -85,6 +90,16 @@ export interface IAssetRepository {
     session?: import("@/server/db/transaction").DbSession,
     tenantId?: string
   ): Promise<AssetRow[]>;
+  findManyWithMeta(
+    filters?: ListAssetsFilters,
+    session?: import("@/server/db/transaction").DbSession,
+    tenantId?: string
+  ): Promise<{ rows: AssetRow[]; total: number }>;
+  countGroupedByAssignmentType(
+    filters?: ListAssetsFilters,
+    session?: import("@/server/db/transaction").DbSession,
+    tenantId?: string
+  ): Promise<Record<"borrowable" | "assignable" | "fixed", number>>;
   findById(
     id: string,
     session?: import("@/server/db/transaction").DbSession,

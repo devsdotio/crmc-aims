@@ -27,7 +27,8 @@
     "db:inspect": "tsx scripts/db-inspect.ts",
     "db:repair": "tsx scripts/db-repair-schema.ts",
     "db:studio": "drizzle-kit studio",
-    "seed:superadmin": "tsx scripts/seed-superadmin.ts"
+    "seed:superadmin": "tsx scripts/seed-superadmin.ts",
+    "repair:asset-prefixes": "tsx scripts/repair-asset-category-prefixes.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

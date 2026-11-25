@@ -97,6 +97,7 @@ export interface ProjectDetailPanelProps {
   isOpen: boolean;
   onClose: () => void;
   onEdit: (project: Project) => void;
+  canManage?: boolean;
 }
 
 export function ProjectDetailPanel({
@@ -104,6 +105,7 @@ export function ProjectDetailPanel({
   isOpen,
   onClose,
   onEdit,
+  canManage = false,
 }: ProjectDetailPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const { openQuickTour } = useWhatsNew();
@@ -1370,14 +1372,17 @@ export function ProjectDetailPanel({
           >
             Close
           </button>
-          {project.isMutable && (
+          {(project.isMutable ||
+            (canManage && project.status === "completed")) && (
             <button
               type="button"
               onClick={() => onEdit(project)}
               className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
             >
               <Pencil className="h-3.5 w-3.5" />
-              Edit Project Settings
+              {project.status === "completed"
+                ? "Reopen project"
+                : "Edit project"}
             </button>
           )}
         </div>

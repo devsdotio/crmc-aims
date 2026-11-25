@@ -72,8 +72,10 @@ export const consumablesApi = {
     classification?: ConsumableItem["classification"];
     stockLevel?: "all" | "healthy" | "low" | "critical";
     search?: string;
+    sortBy?: "qty" | "qty_desc" | "critical" | "name" | "updated";
     page?: number;
     limit?: number;
+    categoryClasses?: string[];
     /** Request-wizard path for borrowers (warehouse catalog). */
     catalog?: boolean;
   }): Promise<import("@/types/filters").PaginatedResponse<ConsumableItem>> {
@@ -82,8 +84,14 @@ export const consumablesApi = {
     if (params?.classification) sp.set("classification", params.classification);
     if (params?.stockLevel) sp.set("stockLevel", params.stockLevel);
     if (params?.search) sp.set("search", params.search);
+    if (params?.sortBy) sp.set("sortBy", params.sortBy);
     if (params?.page) sp.set("page", params.page.toString());
     if (params?.limit) sp.set("limit", params.limit.toString());
+    if (params?.categoryClasses?.length) {
+      for (const c of params.categoryClasses) {
+        sp.append("categoryClass", c);
+      }
+    }
     if (params?.catalog) sp.set("catalog", "1");
     const qs = sp.toString();
     const res = await fetchJson<ApiResponse<import("@/types/filters").PaginatedResponse<ConsumableItem>>>(
@@ -127,6 +135,13 @@ export const consumablesApi = {
   async getById(id: string): Promise<ConsumableItem> {
     const res = await fetchJson<ApiResponse<ConsumableItem>>(
       `/api/consumables/${id}`
+    );
+    return res.data;
+  },
+
+  async peekNextItemCode(): Promise<{ itemCode: string }> {
+    const res = await fetchJson<ApiResponse<{ itemCode: string }>>(
+      "/api/consumables/next-code"
     );
     return res.data;
   },

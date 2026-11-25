@@ -23,12 +23,30 @@ export const consumableClassificationSchema = z
 
 export const stockLevelSchema = z.enum(["all", "healthy", "low", "critical"]);
 
+export const consumableSortBySchema = z.enum([
+  "qty",
+  "qty_desc",
+  "critical",
+  "name",
+  "updated",
+]);
+
 export const listConsumablesQuerySchema = z.object({
   category: consumableCategorySchema.optional(),
   classification: z.enum(CONSUMABLE_CLASSIFICATIONS).optional(),
   categoryClass: z.string().trim().max(120).optional(),
+  categoryClasses: z
+    .union([z.string().trim().max(120), z.array(z.string().trim().max(120))])
+    .optional()
+    .transform((v) => {
+      if (!v) return undefined;
+      const parts = Array.isArray(v) ? v : v.split(",");
+      const cleaned = parts.map((s) => s.trim()).filter(Boolean);
+      return cleaned.length > 0 ? cleaned : undefined;
+    }),
   stockLevel: stockLevelSchema.optional(),
   search: z.string().trim().max(200).optional(),
+  sortBy: consumableSortBySchema.optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   /** Request-wizard catalog: allow warehouse browse for borrowers. */

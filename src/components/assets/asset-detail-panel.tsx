@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Edit3,
   MapPin,
@@ -39,6 +39,10 @@ import { AssetOpenRepairPanel } from "@/components/assets/asset-open-repair-pane
 import { cn } from "@/lib/utils";
 import type { MaintenanceLogRecord } from "@/types/maintenance-logs";
 import { custodyBadgeLabel } from "@/lib/assets-custody";
+import {
+  custodyAssigneeNameFromPayload,
+  custodyIssueHolderFieldLabel,
+} from "@/lib/custody-person-labels";
 import Link from "next/link";
 
 function formatDisplayDate(dateStr?: string | null): string {
@@ -67,6 +71,7 @@ import { LoadingState } from "@/components/providers/loading-context";
 import { useAssetOperator } from "@/hooks/use-asset-operator";
 import { useAssetDrilldownReportQuery } from "@/features/reports/client/use-reports";
 import { mapMaintenanceHistoryToPrintEntries } from "@/components/reports/print/individual/map-maintenance-print-entries";
+import { mapCustodyPrintEntries } from "@/components/reports/print/individual/map-custody-print-entries";
 import { useWhatsNew, isFeatureSeen } from "@/features/whats-new";
 
 function getTimelineIcon(status: string) {
@@ -368,7 +373,13 @@ function RequestDetailsSection({ request }: { request: BorrowRequest }) {
   );
 }
 
-function LifecycleDetailsSection({ item }: { item: Extract<UnifiedTimelineItem, { kind: "lifecycle" }> }) {
+function LifecycleDetailsSection({
+  item,
+  assignmentType,
+}: {
+  item: Extract<UnifiedTimelineItem, { kind: "lifecycle" }>;
+  assignmentType?: string | null;
+}) {
   const { event, changes } = item;
   const changesEntries = changes ? Object.entries(changes) : [];
 
@@ -524,17 +535,21 @@ function LifecycleDetailsSection({ item }: { item: Extract<UnifiedTimelineItem, 
                 {String(event.payload.requestedByName)}
               </p>
             )}
-          {event.payload.borrowerName != null &&
-            String(event.payload.borrowerName).trim() !== "" && (
+          {(() => {
+            const assignee = custodyAssigneeNameFromPayload(
+              event.payload as Record<string, unknown>
+            );
+            if (!assignee) return null;
+            const personLabel = custodyIssueHolderFieldLabel();
+            return (
               <p className="text-text leading-relaxed text-[11px]">
                 <strong className="text-text-secondary font-sans">
-                  {String(event.payload.custodyKind) === "assignment"
-                    ? "Assign to:"
-                    : "Received by:"}
+                  {personLabel}:
                 </strong>{" "}
-                {String(event.payload.borrowerName)}
+                {assignee}
               </p>
-            )}
+            );
+          })()}
           {event.payload.technician != null && (
             <p className="text-text leading-relaxed text-[11px]">
               <strong className="text-text-secondary font-sans">Technician:</strong>{" "}
@@ -1018,7 +1033,12 @@ function AssetHistoryTimeline({ asset }: { asset: Asset }) {
                   {isExpanded && (
                     <div className="animate-in fade-in-50 duration-150">
                       {item.kind === "request" && <RequestDetailsSection request={item.request} />}
-                      {item.kind === "lifecycle" && <LifecycleDetailsSection item={item} />}
+                      {item.kind === "lifecycle" && (
+                        <LifecycleDetailsSection
+                          item={item}
+                          assignmentType={asset.assignmentType}
+                        />
+                      )}
                       {item.kind === "maintenance" && (
                         <MaintenanceDetailsSection maintenance={item.maintenance} />
                       )}
@@ -1110,12 +1130,10 @@ const STATUS_STYLES: Record<
 
 function CustodyAssigneeEditor({
   logId,
-  custodyKind,
   borrowerName,
   canEdit,
 }: {
   logId: string;
-  custodyKind?: string | null;
   borrowerName?: string | null;
   canEdit: boolean;
 }) {
@@ -1131,8 +1149,7 @@ function CustodyAssigneeEditor({
     }
   }, [borrowerName, editing]);
 
-  const label =
-    custodyKind === "assignment" ? "Assign to" : "Received by";
+  const label = custodyIssueHolderFieldLabel();
 
   const save = async () => {
     const trimmed = value.trim();
@@ -1288,6 +1305,13 @@ export function AssetDetailPanel({
   const { data: drilldown } = useAssetDrilldownReportQuery(drilldownAssetId);
   const printMaintenanceHistory = mapMaintenanceHistoryToPrintEntries(
     drilldown?.maintenanceHistory ?? []
+  );
+  const printCustodyHistory = useMemo(
+    () =>
+      mapCustodyPrintEntries(drilldown?.custodyHistory ?? [], {
+        assignmentType: asset?.assignmentType,
+      }),
+    [drilldown?.custodyHistory, asset?.assignmentType]
   );
   const printCanViewCosts = drilldown?.canViewCosts ?? canOperate;
 
@@ -1700,7 +1724,6 @@ export function AssetDetailPanel({
                           <div>
                             <CustodyAssigneeEditor
                               logId={openCustody.id}
-                              custodyKind={openCustody.custodyKind}
                               borrowerName={openCustody.borrowerName}
                               canEdit={canOperate}
                             />
@@ -1904,6 +1927,7 @@ export function AssetDetailPanel({
             supplierName,
           }}
           maintenanceHistory={printMaintenanceHistory}
+          custodyHistory={printCustodyHistory}
           tco={drilldown?.tco}
           canViewCosts={printCanViewCosts}
         />
