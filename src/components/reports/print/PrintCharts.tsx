@@ -54,7 +54,7 @@ export function PrintMetricBar({
 }) {
   return (
     <div
-      className={`avoid-break grid grid-cols-2 sm:grid-cols-4 print:grid-cols-[repeat(auto-fit,minmax(1.45in,1fr))] divide-x divide-black rounded-xs border border-black bg-white p-2 text-black ${className}`}
+      className={`avoid-break grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 divide-x divide-black rounded-xs border border-black bg-white p-2 text-black ${className}`}
     >
       {metrics.map((m, idx) => (
         <div key={idx} className="px-2.5 first:pl-1 last:pr-1 min-w-0">

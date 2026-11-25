@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FolderKanban,
   X,
@@ -11,7 +11,6 @@ import {
   Wallet,
   User,
   FileText,
-  Package,
   PackageCheck,
   Receipt,
   Plus,
@@ -24,9 +23,10 @@ import {
   PackagePlus,
   Printer,
   Flag,
-  CheckCircle2,
   Clock,
   Check,
+  Search,
+  Compass,
 } from "lucide-react";
 import { IndividualProjectPrintableReport } from "@/components/reports/print/individual/IndividualProjectPrintableReport";
 import { cn } from "@/lib/utils";
@@ -36,11 +36,13 @@ import type {
   ProjectAssetAssignment,
   ProjectExpenseLine,
 } from "@/types/projects";
-import {
-  expenseCategoryDisplay,
-} from "@/types/projects";
 import { ProjectStatusBadge } from "./project-status-badge";
-import { formatPhp } from "./format-money";
+import {
+  classifyProjectExpenseLine,
+  formatAccountingPhp,
+  summarizeProjectAccounting,
+} from "@/lib/project-expense-accounting";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import {
   useAssignProjectAssetMutation,
   useCreateBatchManualMaterialsMutation,
@@ -87,6 +89,7 @@ import {
 } from "./report-damage-dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useToast } from "@/components/providers/toast-context";
+import { useWhatsNew } from "@/features/whats-new";
 
 
 export interface ProjectDetailPanelProps {
@@ -97,23 +100,6 @@ export interface ProjectDetailPanelProps {
   canManage?: boolean;
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      <dt className="text-[10px] font-bold uppercase tracking-wider text-text-secondary mb-0.5">
-        {label}
-      </dt>
-      <dd className="text-sm text-text">{children}</dd>
-    </div>
-  );
-}
-
 export function ProjectDetailPanel({
   project,
   isOpen,
@@ -122,6 +108,7 @@ export function ProjectDetailPanel({
   canManage = false,
 }: ProjectDetailPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const { openQuickTour } = useWhatsNew();
   const {
     data: expenses = [],
     isLoading: expensesLoading,
@@ -164,6 +151,8 @@ export function ProjectDetailPanel({
   const [deleteExpenseTarget, setDeleteExpenseTarget] =
     useState<ProjectExpenseLine | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [expenseAccountFilter, setExpenseAccountFilter] = useState<string>("all");
+  const [expenseSearch, setExpenseSearch] = useState("");
 
   const {
     data: consumablesPage,
@@ -190,40 +179,22 @@ export function ProjectDetailPanel({
 
   const toast = useToast();
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (
-        e.key === "Escape" &&
-        isOpen &&
-        editExpense === undefined &&
-        !materialOpen &&
-        !manualMaterialOpen &&
-        !printOpen &&
-        !progressPrintOpen &&
-        !assignOpen &&
-        !damageTarget &&
-        !returnTarget &&
-        !deleteExpenseTarget &&
-        !addIndicatorOpen
-      )
-        onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    isOpen,
-    onClose,
-    editExpense,
-    materialOpen,
-    manualMaterialOpen,
-    printOpen,
-    progressPrintOpen,
-    assignOpen,
-    damageTarget,
-    returnTarget,
-    deleteExpenseTarget,
-    addIndicatorOpen,
-  ]);
+  const hasSubModalOpen =
+    editExpense !== undefined ||
+    materialOpen ||
+    manualMaterialOpen ||
+    printOpen ||
+    progressPrintOpen ||
+    assignOpen ||
+    Boolean(damageTarget) ||
+    Boolean(returnTarget) ||
+    Boolean(deleteExpenseTarget);
+
+  const handleEscapePanel = useCallback(() => {
+    if (!hasSubModalOpen) onClose();
+  }, [hasSubModalOpen, onClose]);
+
+  useFocusTrap(isOpen && Boolean(project) && !hasSubModalOpen, panelRef, handleEscapePanel);
 
   useEffect(() => {
     if (!isOpen) {
@@ -237,6 +208,8 @@ export function ProjectDetailPanel({
       setReturnTarget(null);
       setDeleteExpenseTarget(null);
       setActionError(null);
+      setExpenseAccountFilter("all");
+      setExpenseSearch("");
       setAddIndicatorOpen(false);
       setNewIndicatorTitle("");
       setNewIndicatorDate("");
@@ -244,6 +217,45 @@ export function ProjectDetailPanel({
       setIndicatorError(null);
     }
   }, [isOpen]);
+
+  const accountingSummary = useMemo(
+    () => summarizeProjectAccounting(expenses, project?.budget),
+    [expenses, project?.budget]
+  );
+
+  const visibleExpenses = useMemo(() => {
+    const q = expenseSearch.trim().toLowerCase();
+    return expenses.filter((line) => {
+      const meta = classifyProjectExpenseLine(line);
+      if (expenseAccountFilter !== "all" && meta.groupKey !== expenseAccountFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        line.description,
+        line.consumableName ?? "",
+        line.consumableCode ?? "",
+        line.notes ?? "",
+        line.recordedByName ?? "",
+        line.incurredOn,
+        line.amount,
+        meta.lineCategoryLabel,
+        meta.groupTitle,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [expenses, expenseAccountFilter, expenseSearch]);
+
+  const visibleExpensesTotal = useMemo(
+    () =>
+      visibleExpenses.reduce(
+        (sum, line) => sum + classifyProjectExpenseLine(line).numericAmount,
+        0
+      ),
+    [visibleExpenses]
+  );
 
   if (!isOpen || !project) return null;
 
@@ -482,98 +494,132 @@ export function ProjectDetailPanel({
           role="dialog"
           aria-modal="true"
           aria-labelledby="project-detail-heading"
+          tabIndex={-1}
           className={cn(
-            "relative flex flex-col w-full max-w-lg h-full bg-bg border-l border-border shadow-2xl z-10 overflow-hidden",
+            "relative flex flex-col w-full max-w-2xl h-full bg-bg border-l border-border shadow-2xl z-10 overflow-hidden",
             "animate-in slide-in-from-right duration-250 ease-in-out"
           )}
         >
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-bg-subtle/50 shrink-0">
-            <div className="min-w-0 flex-1 pr-3">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold tracking-tight px-2.5 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/25">
+          <div
+            data-tour-target="project-sheet-header"
+            className="flex items-start justify-between gap-3 px-6 py-4 border-b border-border bg-bg-subtle/50 shrink-0"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold tracking-tight px-2.5 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/25">
                   <FolderKanban className="h-3.5 w-3.5" />
                   {project.projectCode}
                 </span>
                 <ProjectStatusBadge status={project.status} />
                 {!project.isMutable && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-bg-subtle border border-border text-text-secondary">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-bg-subtle border border-border text-text-secondary">
                     <Lock className="h-3 w-3" />
                     Read-only
                   </span>
                 )}
               </div>
-              <p className="text-xs text-text-secondary font-medium mt-1 truncate">
-                Project Workspace • <strong className="text-text font-semibold">{project.name}</strong>
-              </p>
+              <h2
+                id="project-detail-heading"
+                className="text-base font-bold text-text mt-1.5 truncate"
+              >
+                {project.name}
+              </h2>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+              <button
+                type="button"
+                onClick={() => openQuickTour("projects-sheet")}
+                className="inline-flex h-8 items-center gap-1 px-2 rounded-lg border border-border bg-card text-[11px] font-semibold text-text-secondary hover:text-accent hover:border-accent/40 hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
+                title="Launch Project Sheet Quick Tour"
+                aria-label="Launch Project Sheet Quick Tour"
+              >
+                <Compass className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden md:inline">Tour</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setProgressPrintOpen(true)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-text-secondary hover:text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
-                title="Export progress report"
-                aria-label="Export progress report"
+                className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg border border-border bg-card text-[11px] font-semibold text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
+                title="Open Milestone Progress Report"
               >
-                <Flag className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                <Flag className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                <span className="hidden sm:inline">Progress</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPrintOpen(true)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-text-secondary hover:text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
-                title="Export expense report"
-                aria-label="Export expense report"
+                className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg border border-border bg-card text-[11px] font-semibold text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
+                title="Open Categorized Cost Ledger & CSV Export"
               >
-                <Receipt className="h-4 w-4" />
+                <Receipt className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden sm:inline">Cost Ledger</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => window.print()}
-                title="Print Project Dossier Report"
-                aria-label="Print Project Dossier Report"
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition-colors cursor-pointer shadow-2xs shrink-0"
+                title="Print Project Dossier"
+                className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg border border-border bg-card text-[11px] font-semibold text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
               >
-                <Printer className="h-4 w-4" />
+                <Printer className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Dossier</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close project drawer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-bg-subtle transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           <section className="grid grid-cols-2 gap-3">
-            <div className="col-span-2 p-3.5 rounded-xl border border-border bg-bg-subtle/40 space-y-3">
+            <div
+              data-tour-target="project-sheet-budget"
+              className="col-span-2 p-3.5 rounded-xl border border-border bg-bg-subtle/40 space-y-3"
+            >
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary flex items-center gap-1.5">
                   <Wallet className="h-3.5 w-3.5 text-accent" />
-                  Budget & Spend Overview
+                  Budget &amp; Spend Overview
                 </span>
                 {overBudget ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-status-outofservice-text px-2 py-0.5 rounded-full bg-status-outofservice-bg/15 border border-status-outofservice-bg/25">
                     <AlertTriangle className="h-3 w-3" />
                     Over budget
                   </span>
-                ) : (
+                ) : budgetCap > 0 ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-status-active-text px-2 py-0.5 rounded-full bg-status-active-bg/15 border border-status-active-bg/25">
-                    {budgetCap > 0 ? `${Math.round((spent / budgetCap) * 100)}% utilized` : "Active"}
+                    {Math.round((spent / budgetCap) * 100)}% utilized
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-text-secondary px-2 py-0.5 rounded-full bg-bg border border-border">
+                    No budget ceiling set
                   </span>
                 )}
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-2.5 rounded-lg bg-bg border border-border/70">
                   <div className="text-[10px] text-text-secondary font-bold uppercase tracking-wider">
-                    Budget Cap
+                    Approved Budget
                   </div>
                   <div className="text-sm font-bold font-mono tabular-nums text-text mt-0.5">
-                    {project.budget ? formatPhp(project.budget) : "—"}
+                    {project.budget ? formatAccountingPhp(project.budget) : "—"}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-bg border border-border/70">
                   <div className="text-[10px] text-text-secondary font-bold uppercase tracking-wider">
-                    Total Spent
+                    Net Spent
                   </div>
                   <div className="text-sm font-bold font-mono tabular-nums text-accent mt-0.5">
-                    {formatPhp(project.totalSpent)}
+                    {formatAccountingPhp(project.totalSpent, { showCreditTag: true })}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-bg border border-border/70">
@@ -589,11 +635,28 @@ export function ProjectDetailPanel({
                     )}
                   >
                     {project.budgetRemaining != null
-                      ? formatPhp(project.budgetRemaining)
+                      ? formatAccountingPhp(project.budgetRemaining)
                       : "—"}
                   </div>
                 </div>
               </div>
+              {accountingSummary.summaryRows.length > 0 && (
+                <div className="pt-2 border-t border-border/60 flex flex-wrap gap-1.5">
+                  {accountingSummary.summaryRows.map((row) => (
+                    <span
+                      key={row.groupKey}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-bg px-2 py-1 text-[10px]"
+                    >
+                      <span className="text-text-secondary font-medium truncate max-w-[140px]">
+                        {row.title}:
+                      </span>
+                      <span className="font-mono font-bold text-text tabular-nums">
+                        {formatAccountingPhp(row.netAmount, { showCreditTag: true })}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="p-3 rounded-lg border border-border bg-bg-subtle/40 flex items-center gap-2.5">
@@ -697,10 +760,10 @@ export function ProjectDetailPanel({
                   <button
                     type="button"
                     onClick={() => setAddIndicatorOpen(true)}
-                    className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-bold rounded-md bg-accent text-accent-foreground cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
                   >
-                    <Plus className="h-3 w-3" />
-                    Add
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Milestone
                   </button>
                 )}
               </div>
@@ -775,7 +838,14 @@ export function ProjectDetailPanel({
 
             {/* Indicator items */}
             {progressLoading ? (
-              <div className="py-2 text-center text-xs text-text-secondary">Loading indicators…</div>
+              <div className="space-y-1.5" aria-label="Loading milestones">
+                {[0, 1].map((i) => (
+                  <div
+                    key={i}
+                    className="h-11 rounded-lg border border-border bg-bg animate-pulse"
+                  />
+                ))}
+              </div>
             ) : (progressSummary?.indicators.length ?? 0) === 0 ? (
               <div className="p-3 text-center rounded-lg border border-dashed border-border bg-bg/50 text-[11px] text-text-secondary">
                 No progress indicators added yet. Add indicators to establish the progress baseline for this project.
@@ -793,17 +863,21 @@ export function ProjectDetailPanel({
                     <div className="flex items-start gap-2 min-w-0 flex-1">
                       <button
                         type="button"
+                        disabled={!project.isMutable}
                         onClick={() => void handleToggleIndicator(item.id, item.isCompleted)}
-                        className={cn(
-                          "mt-0.5 h-4 w-4 rounded flex items-center justify-center border transition-colors cursor-pointer shrink-0",
-                          item.isCompleted
-                            ? "bg-teal-600 border-teal-600 text-white"
-                            : "border-border hover:border-accent bg-bg"
-                        )}
+                        className="inline-flex h-7 w-7 -ml-1 -mt-0.5 items-center justify-center rounded-md hover:bg-bg-subtle transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                         aria-label={`Toggle ${item.title}`}
                       >
-                        {item.isCompleted && <Check className="h-3 w-3 stroke-3" />}
-
+                        <span
+                          className={cn(
+                            "h-4 w-4 rounded flex items-center justify-center border transition-colors",
+                            item.isCompleted
+                              ? "bg-teal-600 border-teal-600 text-white"
+                              : "border-border bg-bg"
+                          )}
+                        >
+                          {item.isCompleted && <Check className="h-3 w-3 stroke-3" />}
+                        </span>
                       </button>
                       <div className="min-w-0 flex-1">
                         <div className={cn("font-semibold text-[11px] truncate text-text", item.isCompleted && "line-through text-text-secondary")}>
@@ -829,10 +903,10 @@ export function ProjectDetailPanel({
                       <button
                         type="button"
                         onClick={() => void handleDeleteIndicator(item.id)}
-                        className="p-1 text-text-secondary hover:text-destructive rounded transition-colors cursor-pointer shrink-0"
+                        className="inline-flex h-7 w-7 items-center justify-center text-text-secondary hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors cursor-pointer shrink-0"
                         aria-label={`Delete ${item.title}`}
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </li>
@@ -843,41 +917,117 @@ export function ProjectDetailPanel({
 
           <section className="space-y-2">
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div
+              data-tour-target="project-expense-actions"
+              className="flex items-center justify-between gap-2 flex-wrap"
+            >
               <h3 className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                Expenses & materials
+                Expenses &amp; materials
               </h3>
               {project.isMutable && (
-                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <div className="flex items-center gap-2 flex-wrap justify-end">
                   <button
                     type="button"
                     onClick={() => setMaterialOpen(true)}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
+                    className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
                     title="Charge a supply or material from inventory stock"
                   >
                     <Boxes className="h-3.5 w-3.5" />
-                    Inventory
+                    Inventory Stock
                   </button>
                   <button
                     type="button"
                     onClick={() => setManualMaterialOpen(true)}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
+                    className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
                     title="Add material not tracked in inventory"
                   >
                     <PackagePlus className="h-3.5 w-3.5" />
-                    Manual
+                    Direct Material
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditExpense(null)}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-md bg-accent text-accent-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1 h-8 px-3 text-[11px] font-bold rounded-md bg-accent text-accent-foreground hover:opacity-90 cursor-pointer shadow-2xs"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Misc
+                    Add Expense
                   </button>
                 </div>
               )}
             </div>
+
+            {expenses.length > 0 && (
+              <div
+                data-tour-target="project-expense-search"
+                className="space-y-2 pt-1"
+              >
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-secondary pointer-events-none" />
+                  <input
+                    type="text"
+                    value={expenseSearch}
+                    onChange={(e) => setExpenseSearch(e.target.value)}
+                    placeholder="Search expenses by item, category, notes, date, or amount…"
+                    aria-label="Search project expenses"
+                    className="w-full h-8 pl-8 pr-8 text-xs bg-bg-subtle border border-border rounded-lg text-text placeholder:text-text-secondary/70 focus:outline-none focus:ring-2 focus:ring-accent focus:bg-bg transition-colors"
+                  />
+                  {expenseSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setExpenseSearch("")}
+                      aria-label="Clear expense search"
+                      className="absolute inset-y-0.5 right-0.5 inline-flex w-7 items-center justify-center rounded-md text-text-secondary hover:text-text hover:bg-bg cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {accountingSummary.summaryRows.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setExpenseAccountFilter("all")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[10px] font-bold border transition-colors cursor-pointer",
+                        expenseAccountFilter === "all"
+                          ? "bg-text text-bg border-text"
+                          : "bg-bg-subtle border-border text-text-secondary hover:text-text"
+                      )}
+                    >
+                      All ({expenses.length})
+                    </button>
+                    {accountingSummary.summaryRows.map((row) => (
+                      <button
+                        key={row.groupKey}
+                        type="button"
+                        onClick={() => setExpenseAccountFilter(row.groupKey)}
+                        className={cn(
+                          "px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer",
+                          expenseAccountFilter === row.groupKey
+                            ? "bg-accent/15 border-accent text-accent"
+                            : "bg-bg-subtle border-border text-text-secondary hover:text-text"
+                        )}
+                      >
+                        {row.title} ({row.lineCount})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(expenseSearch.trim() !== "" || expenseAccountFilter !== "all") && (
+                  <div className="flex items-center justify-between text-[11px] text-text-secondary px-0.5">
+                    <span>
+                      Showing <strong className="text-text">{visibleExpenses.length}</strong> of{" "}
+                      {expenses.length} line(s)
+                    </span>
+                    <span className="font-mono font-bold text-text tabular-nums">
+                      Filtered Total: {formatAccountingPhp(visibleExpensesTotal, { showCreditTag: true })}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {actionError && (
               <p className="text-[11px] text-status-outofservice-text">
@@ -932,11 +1082,31 @@ export function ProjectDetailPanel({
                   </div>
                 )}
               </div>
+            ) : visibleExpenses.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-6 text-center rounded-xl border border-dashed border-border/80 bg-bg-subtle/30 space-y-2.5">
+                <Search className="h-6 w-6 text-text-secondary/60" />
+                <div className="space-y-1">
+                  <h4 className="text-xs font-bold text-text">No matching expenses</h4>
+                  <p className="text-[11px] text-text-secondary">
+                    No project expenses match your current search or account filter.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseSearch("");
+                    setExpenseAccountFilter("all");
+                  }}
+                  className="inline-flex items-center gap-1 h-8 px-3 text-[11px] font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
+                >
+                  Reset Search &amp; Filters
+                </button>
+              </div>
             ) : (
               <ul className="space-y-2">
-                {expenses.map((line) => {
-                  const amount = Number(line.amount);
-                  const isCredit = amount < 0;
+                {visibleExpenses.map((line) => {
+                  const classMeta = classifyProjectExpenseLine(line);
+                  const isCredit = classMeta.isCredit;
                   const isInventory = isInventoryExpenseLine(line);
                   const isManualMaterial = isManualMaterialExpenseLine(line);
                   const isWriteOff = line.lineType === "asset_writeoff";
@@ -954,13 +1124,13 @@ export function ProjectDetailPanel({
                             {isInventory && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-category-furniture-bg/15 text-category-furniture-bg border border-category-furniture-bg/30">
                                 <Boxes className="h-3 w-3" />
-                                Inventory Stock
+                                {classMeta.lineCategoryLabel}
                               </span>
                             )}
                             {isManualMaterial && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-accent/10 text-accent border border-accent/25">
                                 <PackagePlus className="h-3 w-3" />
-                                Manual material
+                                Direct Material
                               </span>
                             )}
                             {isWriteOff && (
@@ -971,15 +1141,12 @@ export function ProjectDetailPanel({
                             )}
                             {line.lineType === "adjustment" && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-status-active-bg/15 text-status-active-text border border-status-active-bg/25">
-                                Credit Adjustment
+                                Adjustment / Credit
                               </span>
                             )}
                             {line.lineType === "miscellaneous" && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-bg-subtle text-text-secondary border border-border">
-                                {expenseCategoryDisplay(
-                                  line.category,
-                                  line.categoryLabel
-                                )}
+                                {classMeta.lineCategoryLabel}
                               </span>
                             )}
                           </div>
@@ -987,10 +1154,10 @@ export function ProjectDetailPanel({
                             {isInventory || isManualMaterial
                               ? [
                                   line.quantity != null
-                                    ? `qty ${Number(line.quantity)}`
+                                    ? `qty ${Number(line.quantity)} ${line.consumableUnit || ""}`.trim()
                                     : null,
                                   line.unitCost != null
-                                    ? `@ ${formatPhp(line.unitCost)}`
+                                    ? `@ ${formatAccountingPhp(line.unitCost)}`
                                     : null,
                                   line.incurredOn,
                                 ]
@@ -1011,7 +1178,9 @@ export function ProjectDetailPanel({
                                 : "text-text"
                             )}
                           >
-                            {formatPhp(line.amount)}
+                            {formatAccountingPhp(classMeta.numericAmount, {
+                              showCreditTag: true,
+                            })}
                           </span>
                           {project.isMutable &&
                             (line.lineType === "miscellaneous" ||
@@ -1019,10 +1188,10 @@ export function ProjectDetailPanel({
                               <button
                                 type="button"
                                 onClick={() => setEditExpense(line)}
-                                className="p-1 rounded-md border border-border hover:bg-bg cursor-pointer text-text-secondary hover:text-text"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-bg cursor-pointer text-text-secondary hover:text-text"
                                 aria-label="Edit expense"
                               >
-                                <Pencil className="h-3 w-3" />
+                                <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
                           {project.isMutable &&
@@ -1035,10 +1204,10 @@ export function ProjectDetailPanel({
                                 onClick={() => {
                                   void handleDeleteExpense(line);
                                 }}
-                                className="p-1 rounded-md border border-border text-status-outofservice-text hover:bg-status-outofservice-bg/10 cursor-pointer"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-status-outofservice-text hover:bg-status-outofservice-bg/10 cursor-pointer"
                                 aria-label="Delete expense"
                               >
-                                <Trash2 className="h-3 w-3" />
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             )}
                         </div>
@@ -1059,10 +1228,10 @@ export function ProjectDetailPanel({
                 <button
                   type="button"
                   onClick={() => setAssignOpen(true)}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-md bg-accent text-accent-foreground cursor-pointer"
+                  className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-bold rounded-md border border-border bg-bg text-text hover:bg-bg-subtle cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Assign
+                  Assign Asset
                 </button>
               )}
             </div>
@@ -1093,9 +1262,9 @@ export function ProjectDetailPanel({
                   <button
                     type="button"
                     onClick={() => setAssignOpen(true)}
-                    className="inline-flex items-center gap-1.5 h-7 px-3 text-[11px] font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-[11px] font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer shadow-2xs"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5" />
                     Assign Asset
                   </button>
                 )}
@@ -1192,7 +1361,10 @@ export function ProjectDetailPanel({
           </section>
         </div>
 
-        <div className="px-6 py-4 border-t border-border bg-bg-subtle/40 shrink-0 flex justify-end gap-2">
+        <div
+          data-tour-target="project-sheet-footer"
+          className="px-6 py-4 border-t border-border bg-bg-subtle/40 shrink-0 flex justify-end gap-2"
+        >
           <button
             type="button"
             onClick={onClose}
@@ -1205,7 +1377,7 @@ export function ProjectDetailPanel({
             <button
               type="button"
               onClick={() => onEdit(project)}
-              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg bg-accent text-accent-foreground hover:opacity-90 transition-opacity cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
             >
               <Pencil className="h-3.5 w-3.5" />
               {project.status === "completed"

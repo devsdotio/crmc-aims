@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Boxes,
@@ -18,6 +18,12 @@ import { formatPhp } from "./format-money";
 import { availableQty } from "@/components/consumables/utils";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { roundQty } from "@/lib/qty";
+import {
+  filterUnsignedDecimalInput,
+  parseUnsignedDecimal,
+} from "@/lib/numeric-input";
+import { formatAccountingPhp } from "@/lib/project-expense-accounting";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 
 export type MaterialFormInput = {
   consumableId: string;
@@ -47,10 +53,17 @@ export function AddMaterialDialog({
   const [search, setSearch] = useState("");
   const [consumableId, setConsumableId] = useState("");
   const [purchaseLotId, setPurchaseLotId] = useState("");
-  const [quantity, setQuantity] = useState(1);
+  const [quantityInput, setQuantityInput] = useState("1");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen, dialogRef, handleCloseSafe);
 
   const filteredItems = useMemo(() => {
     if (!search.trim()) return available;
@@ -108,22 +121,32 @@ export function AddMaterialDialog({
   );
 
   const selectedLot = availableLots.find((l) => l.id === purchaseLotId) ?? null;
+  const parsedQty = parseUnsignedDecimal(quantityInput, 0);
 
+  // Reset form state ONLY when dialog opens, not on background items refetch
   useEffect(() => {
     if (!isOpen) return;
     setSearch("");
     setConsumableId(available[0]?.id ?? "");
     setPurchaseLotId("");
-    setQuantity(1);
+    setQuantityInput("1");
     setNotes("");
     setError("");
     setIsSubmitting(false);
-  }, [isOpen, available]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  // Select first available item once items finish loading while open
+  useEffect(() => {
+    if (isOpen && !consumableId && available.length > 0) {
+      setConsumableId(available[0].id);
+    }
+  }, [isOpen, consumableId, available]);
 
   useEffect(() => {
     if (!isOpen || !consumableId) return;
     setPurchaseLotId("");
-    setQuantity(1);
+    setQuantityInput("1");
   }, [isOpen, consumableId]);
 
   useEffect(() => {
@@ -131,15 +154,6 @@ export function AddMaterialDialog({
       setPurchaseLotId(availableLots[0].id);
     }
   }, [availableLots, purchaseLotId]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -155,33 +169,38 @@ export function AddMaterialDialog({
       ? availableQty(selected)
       : undefined;
 
+  const estimatedCost =
+    selectedLot && parsedQty > 0
+      ? roundQty(parsedQty) * Number(selectedLot.unitCost || 0)
+      : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) {
-      setError("Select an inventory item with available stock.");
+      setError("No item selected — choose a stocked supply or material from warehouse inventory.");
       return;
     }
     if (!purchaseLotId || !selectedLot) {
-      setError("Select a purchase lot to issue from.");
+      setError("Purchase lot required — pick an active lot with remaining quantity to cost this issue.");
       return;
     }
-    const qty = roundQty(quantity);
+    const qty = roundQty(parsedQty);
     if (!Number.isFinite(qty) || qty <= 0) {
       setError(
-        "Quantity must be a positive number with at most 2 decimal places."
+        "Invalid quantity — enter a positive value (up to 2 decimal places) greater than 0."
       );
       return;
     }
     if (qty > selectedLot.quantityRemaining) {
       setError(
-        `Selected lot only has ${selectedLot.quantityRemaining} ${selected.unit} remaining.`
+        `Exceeds lot balance — selected lot only has ${selectedLot.quantityRemaining} ${selected.unit} left. Reduce quantity or switch purchase lot.`
       );
       return;
     }
     const free = availableQty(selected);
     if (qty > free) {
       setError(
-        `Only ${free} ${selected.unit} available (${selected.reservedQty ?? 0} reserved for approved supply requests).`
+        `Insufficient unreserved stock — only ${free} ${selected.unit} free (${selected.reservedQty ?? 0} reserved for requests).`
       );
       return;
     }
@@ -198,7 +217,7 @@ export function AddMaterialDialog({
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to charge materials."
+        err instanceof Error ? err.message : "Unable to charge inventory item to this project. Check stock levels and try again."
       );
       setIsSubmitting(false);
     }
@@ -212,12 +231,14 @@ export function AddMaterialDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="material-form-heading"
-        className="relative w-full max-w-lg bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150"
+        tabIndex={-1}
+        className="relative w-full max-w-lg bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent shrink-0">
               <Boxes className="h-4 w-4" />
@@ -235,14 +256,14 @@ export function AddMaterialDialog({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           <div>
             <label htmlFor="mat-search" className={labelClass}>
               Search inventory
@@ -286,11 +307,21 @@ export function AddMaterialDialog({
           {selected && (
             <div className="p-3 rounded-lg border border-border bg-bg-subtle/60 text-xs space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-text-secondary font-medium">Free stock</span>
+                <span className="text-text-secondary font-medium">
+                  Free stock ({selected.classification === "material" ? "Material" : "Supply"})
+                </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-status-active-bg/15 text-status-active-text border border-status-active-bg/25">
                   {availableQty(selected)} {selected.unit}
                 </span>
               </div>
+              {estimatedCost !== null && (
+                <div className="flex items-center justify-between pt-1 border-t border-border/60">
+                  <span className="text-text-secondary font-medium">Estimated charge</span>
+                  <span className="font-mono font-bold text-accent tabular-nums">
+                    {formatAccountingPhp(estimatedCost)}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -318,7 +349,7 @@ export function AddMaterialDialog({
                 emptyMessage="No active lots with remaining stock"
               />
             )}
-            {selectedLot && quantity > selectedLot.quantityRemaining && (
+            {selectedLot && parsedQty > selectedLot.quantityRemaining && (
               <p className="mt-1.5 text-[11px] text-status-repair-text">
                 Selected lot only has {selectedLot.quantityRemaining}{" "}
                 {selected?.unit} remaining.
@@ -343,16 +374,15 @@ export function AddMaterialDialog({
               </span>
               <input
                 id="mat-qty"
-                type="number"
-                min={0.01}
-                max={maxQty}
-                step={0.01}
-                value={quantity}
+                type="text"
+                inputMode="decimal"
+                value={quantityInput}
                 onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isFinite(n)) setQuantity(n);
+                  const next = filterUnsignedDecimalInput(e.target.value);
+                  if (next !== null) setQuantityInput(next);
                 }}
                 className={cn(fieldClass, "pl-8.5 font-mono tabular-nums")}
+                placeholder="1"
               />
             </div>
           </div>

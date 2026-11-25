@@ -21,10 +21,12 @@ import {
   ExternalLink,
   Lightbulb,
   Plus,
+  Compass,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { WhatsNewFeature, WhatsNewStep } from "./types";
+import type { SpotlightTourId, WhatsNewFeature, WhatsNewStep } from "./types";
 import { RequestsPortalMockup } from "./requests-portal-mockups";
+import { ProjectsReportsMockup } from "./projects-reports-mockups";
 import { WHATS_NEW_REGISTRY } from "./registry";
 import { SheetSpotlightTour } from "./sheet-spotlight-tour";
 
@@ -244,6 +246,7 @@ export interface WhatsNewDialogProps {
   initialFeatureId?: string | null;
   features?: WhatsNewFeature[];
   onMarkSeen?: (featureId: string) => void;
+  onLaunchQuickTour?: (tourId: SpotlightTourId) => void;
 }
 
 export function WhatsNewDialog({
@@ -252,14 +255,15 @@ export function WhatsNewDialog({
   initialFeatureId = null,
   features = WHATS_NEW_REGISTRY,
   onMarkSeen,
+  onLaunchQuickTour,
 }: WhatsNewDialogProps) {
   const [selectedFeatureId, setSelectedFeatureId] = useState<string>(
     initialFeatureId || features[0]?.id || ""
   );
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [viewMode, setViewMode] = useState<"tour" | "catalog">(
-    initialFeatureId ? "tour" : "tour"
-  );
+  const [viewMode, setViewMode] = useState<"tour" | "catalog">("tour");
+  const [inlineTourId, setInlineTourId] = useState<SpotlightTourId | null>(null);
+  const wasOpenRef = React.useRef(false);
 
   const activeFeature =
     features.find((f) => f.id === selectedFeatureId) || features[0];
@@ -268,32 +272,35 @@ export function WhatsNewDialog({
   const isLastStep = currentStepIndex === steps.length - 1;
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialFeatureId) {
-        setSelectedFeatureId(initialFeatureId);
-        setViewMode("tour");
-      }
+    if (isOpen && !wasOpenRef.current) {
+      const targetId = initialFeatureId || features[0]?.id || "";
+      setSelectedFeatureId(targetId);
+      setViewMode("tour");
+      setInlineTourId(null);
       setCurrentStepIndex(0);
-      if (activeFeature) {
-        onMarkSeen?.(activeFeature.id);
+      const target = features.find((f) => f.id === targetId) || features[0];
+      if (target) {
+        onMarkSeen?.(target.id);
       }
-    } else {
-      setSelectedFeatureId(initialFeatureId || features[0]?.id || "");
+    } else if (!isOpen && wasOpenRef.current) {
+      setInlineTourId(null);
       setViewMode("tour");
       setCurrentStepIndex(0);
     }
-  }, [isOpen, initialFeatureId, features, activeFeature, onMarkSeen]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialFeatureId, features, onMarkSeen]);
 
   const handleClose = useCallback(() => {
     if (activeFeature) {
       onMarkSeen?.(activeFeature.id);
     }
+    setInlineTourId(null);
     onClose();
   }, [activeFeature, onMarkSeen, onClose]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (!isOpen) return;
+      if (!isOpen || inlineTourId) return;
       if (e.key === "Escape") {
         handleClose();
       } else if (viewMode === "tour") {
@@ -310,15 +317,39 @@ export function WhatsNewDialog({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, viewMode, currentStepIndex, steps.length, handleClose]);
+  }, [isOpen, inlineTourId, viewMode, currentStepIndex, steps.length, handleClose]);
 
   if (!isOpen || !activeFeature) return null;
 
-  // Dedicated interactive Spotlight Tour with "Why We Changed This" rationale & spotlight beams
+  const launchSpotlightTour = (tourId: SpotlightTourId) => {
+    if (onLaunchQuickTour) {
+      onLaunchQuickTour(tourId);
+      return;
+    }
+    setInlineTourId(tourId);
+  };
+
+  if (inlineTourId) {
+    return (
+      <SheetSpotlightTour
+        isOpen={isOpen}
+        initialTourId={inlineTourId}
+        onClose={handleClose}
+        onFinish={() => onMarkSeen?.(activeFeature.id)}
+        onViewCatalog={() => {
+          setInlineTourId(null);
+          setViewMode("catalog");
+        }}
+      />
+    );
+  }
+
+  // Dedicated interactive Spotlight Tour with "Why We Built This" rationale & spotlight beams
   if (viewMode === "tour" && activeFeature.id === "asset-sheet-button-layout") {
     return (
       <SheetSpotlightTour
         isOpen={isOpen}
+        initialTourId="asset-sheet"
         onClose={handleClose}
         onFinish={() => onMarkSeen?.(activeFeature.id)}
         onViewCatalog={() => setViewMode("catalog")}
@@ -344,6 +375,7 @@ export function WhatsNewDialog({
     setSelectedFeatureId(feature.id);
     setCurrentStepIndex(0);
     setViewMode("tour");
+    onMarkSeen?.(feature.id);
   };
 
   return (
@@ -383,6 +415,16 @@ export function WhatsNewDialog({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {viewMode === "tour" && activeFeature.tourId && (
+              <button
+                type="button"
+                onClick={() => launchSpotlightTour(activeFeature.tourId!)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:bg-accent/10 px-2 py-1 rounded-md border border-accent/25 transition-colors cursor-pointer"
+              >
+                <Compass className="h-3 w-3" />
+                <span>Quick Tour</span>
+              </button>
+            )}
             {viewMode === "tour" ? (
               <button
                 type="button"
@@ -474,6 +516,14 @@ export function WhatsNewDialog({
               )}
               {currentStep.mockupType === "custom-condition" && <CustomConditionMockup />}
               {currentStep.mockupType === "dossier-print" && <DossierPrintMockup />}
+              {(currentStep.mockupType === "projects-coa-groups-ui" ||
+                currentStep.mockupType === "projects-print-compact-ui" ||
+                currentStep.mockupType === "projects-expense-search-ui" ||
+                currentStep.mockupType === "projects-budget-kpi-ui" ||
+                currentStep.mockupType === "reports-priority-charts-ui" ||
+                currentStep.mockupType === "disbursements-pagination-ui") && (
+                <ProjectsReportsMockup type={currentStep.mockupType} />
+              )}
               {(currentStep.mockupType === "supplies-materials-ui" ||
                 currentStep.mockupType === "cart-wizard-ui" ||
                 currentStep.mockupType === "pending-edit-ui" ||

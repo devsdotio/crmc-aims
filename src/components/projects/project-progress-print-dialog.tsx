@@ -1,17 +1,12 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { X, Printer, CheckCircle2, Clock, CircleAlert, Flag } from "lucide-react";
-import type { Project, ProjectProgressIndicator, ProjectProgressSummary } from "@/types/projects";
+import { useMemo, useRef } from "react";
+import { X, Printer, CheckCircle2, Clock, Flag } from "lucide-react";
+import type { Project, ProjectProgressSummary } from "@/types/projects";
+import { escapeHtml } from "@/lib/html";
+import { getLocalDateString } from "@/lib/project-expense-accounting";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { cn } from "@/lib/utils";
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function formatChedDate(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -35,14 +30,8 @@ export function ProjectProgressPrintDialog({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen && !!project, dialogRef, onClose);
 
   const indicators = useMemo(
     () => progress?.indicators ?? [],
@@ -72,7 +61,7 @@ export function ProjectProgressPrintDialog({
     if (!doc) return;
 
     const controlNo = `CRMC-CUST-PRJ-PROG-${project.projectCode}`;
-    const printDate = formatChedDate(new Date().toISOString().slice(0, 10));
+    const printDate = formatChedDate(getLocalDateString());
 
     const rowsHtml =
       indicators.length === 0
@@ -90,7 +79,7 @@ export function ProjectProgressPrintDialog({
                 : "—";
               const accountablePerson = item.isCompleted && item.completedByName
                 ? escapeHtml(item.completedByName)
-                : escapeHtml(project.createdByName || "[TO BE FILLED]");
+                : escapeHtml(project.createdByName || "Project Lead");
 
               return `<tr>
                 <td class="col-no">${idx + 1}</td>
@@ -205,7 +194,7 @@ export function ProjectProgressPrintDialog({
   <div class="meta-grid">
     <div class="meta-item"><span class="lbl">Date Started:</span><span class="val">${escapeHtml(formatChedDate(project.startDate))}</span></div>
     <div class="meta-item"><span class="lbl">Target Completion:</span><span class="val">${escapeHtml(formatChedDate(project.endDate))}</span></div>
-    <div class="meta-item"><span class="lbl">Accountable Person:</span><span class="val">${escapeHtml(project.createdByName || "[TO BE FILLED]")}</span></div>
+    <div class="meta-item"><span class="lbl">Accountable Person:</span><span class="val">${escapeHtml(project.createdByName || "Project Lead")}</span></div>
     <div class="meta-item"><span class="lbl">Project Status:</span><span class="val">${escapeHtml(project.status.toUpperCase())}</span></div>
   </div>
 
@@ -282,13 +271,25 @@ export function ProjectProgressPrintDialog({
     doc.write(html);
     doc.close();
 
-    setTimeout(() => {
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
       setTimeout(() => {
-        document.body.removeChild(iframe);
-      }, 1000);
-    }, 250);
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 1200);
+    };
+
+    const img = doc.querySelector("img");
+    if (img && !img.complete) {
+      img.addEventListener("load", () => setTimeout(triggerPrint, 80), { once: true });
+      img.addEventListener("error", () => setTimeout(triggerPrint, 80), { once: true });
+      setTimeout(triggerPrint, 900);
+    } else {
+      setTimeout(triggerPrint, 250);
+    }
   };
 
   return (
@@ -299,9 +300,11 @@ export function ProjectProgressPrintDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="progress-report-heading"
+        tabIndex={-1}
         className="relative w-full max-w-4xl bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50 shrink-0">

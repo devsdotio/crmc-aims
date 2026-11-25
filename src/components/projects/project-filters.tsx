@@ -43,7 +43,7 @@ export function ProjectFilters({
               type="button"
               onClick={() => onFilterChange({ searchQuery: "" })}
               aria-label="Clear search input"
-              className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-text-secondary hover:text-text cursor-pointer"
+              className="absolute inset-y-1 right-1 inline-flex w-7 items-center justify-center rounded-md text-text-secondary hover:text-text hover:bg-bg cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

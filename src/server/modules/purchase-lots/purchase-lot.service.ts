@@ -31,6 +31,7 @@ import { AssetModelRepository } from "@/server/modules/assets/asset.model.reposi
 import { CategoryRepository } from "@/server/modules/categories/category.repository";
 import { resolveUniqueAssetCategoryCodePrefix } from "@/lib/asset-category";
 import { hasPoJustification } from "@/lib/po-purpose";
+import { normalizeConsumableClassification } from "@/lib/consumable-classification";
 import { resolvePurchaseUnit } from "@/lib/purchase-unit";
 import { formatQty, toQty } from "@/lib/qty";
 
@@ -1094,6 +1095,10 @@ export class PurchaseLotService {
                     consumableCode: itemCode || undefined,
                     consumableName: itemName,
                     consumableUnit: linkedConsumableUnit || undefined,
+                    consumableClassification: normalizeConsumableClassification(
+                      linkedConsumableClassification
+                    ),
+                    consumableCategory: existing.category,
                     stockMovementId: issueMove?.id,
                     stockMovementIds: issueMove?.id ? [issueMove.id] : [],
                   },
@@ -1264,6 +1269,9 @@ export class PurchaseLotService {
                   consumableCode: itemCode || undefined,
                   consumableName: itemName,
                   consumableUnit: item.unit || "pcs",
+                  consumableClassification:
+                    normalizeConsumableClassification(itemClassification),
+                  consumableCategory: newConsumable.category,
                   stockMovementId: issueMove?.id,
                   stockMovementIds: issueMove?.id ? [issueMove.id] : [],
                 },
@@ -1850,6 +1858,8 @@ export class PurchaseLotService {
                 consumableCode: consumable.itemCode,
                 consumableName: consumable.name,
                 consumableUnit: consumable.unit,
+                consumableClassification: "material",
+                consumableCategory: consumable.category,
                 stockMovementId: issueMove?.id,
                 stockMovementIds: issueMove?.id ? [issueMove.id] : [],
               },

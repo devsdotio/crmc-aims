@@ -4,7 +4,8 @@ import { MoreHorizontal, Pencil, Trash2, Eye, Loader2, MapPin, Building2 } from 
 import type { Project } from "@/types/projects";
 import type { ProjectProgressCounts } from "@/features/projects/client/use-projects";
 import { ProjectStatusBadge } from "./project-status-badge";
-import { formatPhp } from "./format-money";
+import { formatAccountingPhp } from "@/lib/project-expense-accounting";
+import { cn } from "@/lib/utils";
 
 export interface ProjectTableRowProps {
   project: Project;
@@ -32,6 +33,12 @@ export function ProjectTableRow({
   const totalInd = progress?.totalIndicators ?? 0;
   const doneInd = progress?.completedIndicators ?? 0;
   const progressPct = progress?.progressPercentage ?? 0;
+  const spentNum = Number(project.totalSpent) || 0;
+  const budgetNum = project.budget != null ? Number(project.budget) : null;
+  const utilPct =
+    budgetNum != null && budgetNum > 0
+      ? Math.round((spentNum / budgetNum) * 100)
+      : null;
 
   return (
     <tr
@@ -70,7 +77,21 @@ export function ProjectTableRow({
         )}
       </td>
       <td className="px-3 py-3.5 text-xs font-mono tabular-nums text-text-secondary hidden sm:table-cell">
-        {formatPhp(project.totalSpent)}
+        <div className="font-semibold text-text">
+          {formatAccountingPhp(spentNum, { showCreditTag: true })}
+        </div>
+        {budgetNum != null && budgetNum > 0 && (
+          <div
+            className={cn(
+              "text-[10px] mt-0.5",
+              spentNum > budgetNum
+                ? "text-status-outofservice-text font-semibold"
+                : "text-text-secondary"
+            )}
+          >
+            of {formatAccountingPhp(budgetNum)} ({utilPct}%)
+          </div>
+        )}
       </td>
       <td className="px-3 py-3.5 hidden xl:table-cell">
         {totalInd > 0 ? (
@@ -93,11 +114,11 @@ export function ProjectTableRow({
         )}
       </td>
       <td className="px-5 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-end items-center gap-1.5">
+        <div className="flex justify-end items-center gap-2">
           <button
             type="button"
             onClick={() => onSelect(project)}
-            className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-lg border border-border bg-bg-subtle text-text hover:bg-border/70 hover:text-text transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-bold rounded-lg border border-border bg-bg-subtle text-text hover:bg-border/70 hover:text-text transition-colors cursor-pointer"
             title="View Details"
           >
             <Eye className="h-3.5 w-3.5" />
@@ -107,7 +128,7 @@ export function ProjectTableRow({
             <button
               type="button"
               onClick={() => onEdit(project)}
-              className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
               title={
                 project.status === "completed"
                   ? "Reopen project (change status)"
@@ -123,9 +144,9 @@ export function ProjectTableRow({
               type="button"
               onClick={() => onDelete(project)}
               disabled={deleting}
-              className="inline-flex items-center justify-center h-7 w-7 rounded-lg border border-border text-status-outofservice-text hover:bg-status-outofservice-bg/15 hover:border-status-outofservice-bg/30 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-border text-status-outofservice-text hover:bg-status-outofservice-bg/15 hover:border-status-outofservice-bg/30 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
               title="Delete Project"
-              aria-label="Delete project"
+              aria-label={`Delete project ${project.projectCode}`}
             >
               {deleting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -135,7 +156,7 @@ export function ProjectTableRow({
             </button>
           )}
           {!project.isMutable && !canEdit && (
-            <span className="inline-flex items-center h-7 px-2 text-[10px] font-bold text-text-secondary opacity-40">
+            <span className="inline-flex items-center h-8 px-2 text-[10px] font-bold text-text-secondary opacity-40">
               <MoreHorizontal className="h-3.5 w-3.5" />
             </span>
           )}

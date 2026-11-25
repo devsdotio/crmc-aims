@@ -67,6 +67,8 @@ export interface ProjectExpenseLine {
   consumableCode?: string | null;
   consumableName?: string | null;
   consumableUnit?: string | null;
+  consumableClassification?: "supply" | "material" | null;
+  consumableCategory?: string | null;
 }
 
 export type ProjectAssetAssignmentStatus =
@@ -105,23 +107,23 @@ export const PROJECT_EXPENSE_CATEGORY_LABELS: Record<
   ProjectExpenseCategory,
   string
 > = {
-  travel: "Travel",
-  snacks: "Snacks / Meals",
-  labor: "Labor",
-  broken_asset: "Broken asset",
-  fees: "Fees",
-  adjustment: "Adjustment",
-  miscellaneous: "Miscellaneous",
-  other: "Other",
+  travel: "Travel & Transportation",
+  snacks: "Meals & Provisions",
+  labor: "Direct Labor & Services",
+  broken_asset: "Asset Damage / Write-Off",
+  fees: "Permits, Taxes & Fees",
+  adjustment: "Adjustment / Credit",
+  miscellaneous: "Sundry / Miscellaneous",
+  other: "Other (Specify Account)",
 };
 
 export const PROJECT_EXPENSE_LINE_TYPE_LABELS: Record<
   "miscellaneous" | "adjustment" | "material",
   string
 > = {
-  miscellaneous: "Expense",
-  adjustment: "Adjustment / credit",
-  material: "Manual material",
+  miscellaneous: "Direct Operating Expense",
+  adjustment: "Adjustment / Credit",
+  material: "Direct-Purchased Material",
 };
 
 export interface ProjectProgressIndicator {

@@ -333,6 +333,37 @@ export class ConsumableRepository implements IConsumableRepository {
     return map;
   }
 
+  async listClassificationMetaByIds(
+    ids: string[],
+    session?: DbSession,
+    tenantId?: string
+  ): Promise<Map<string, { classification: "supply" | "material"; category: string }>> {
+    const map = new Map<string, { classification: "supply" | "material"; category: string }>();
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return map;
+
+    const db = this.db(session);
+    const resolvedTenantId = tenantId ?? getTenantContext()?.tenantId;
+    const conditions = [inArray(consumables.id, unique)];
+    if (resolvedTenantId) conditions.push(eq(consumables.tenantId, resolvedTenantId));
+
+    const rows = await db
+      .select({
+        id: consumables.id,
+        classification: consumables.classification,
+        category: consumables.category,
+      })
+      .from(consumables)
+      .where(and(...conditions));
+    for (const row of rows) {
+      map.set(row.id, {
+        classification: normalizeConsumableClassification(row.classification),
+        category: row.category,
+      });
+    }
+    return map;
+  }
+
   async getCategoryDistribution(
     session?: DbSession,
     tenantId?: string

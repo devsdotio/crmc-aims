@@ -621,6 +621,25 @@ describe("ReportService split consumables & cost-masking behavior", () => {
     expect(execCsv.csv).toContain("Consumable Supplies");
     expect(execCsv.csv).toContain("Consumable Materials");
 
+    const projCsv = await service.exportReportCsv(
+      { reportType: "projects", format: "csv", page: 1, pageSize: 200, sortOrder: "desc", includeSandbox: false },
+      "admin"
+    );
+    expect(projCsv.csv).toContain("Approved Budget");
+    expect(projCsv.csv).toContain("Direct Labor & Services");
+    expect(projCsv.csv).toContain("Travel & Transportation");
+    expect(projCsv.csv).toContain("Other Operating Accounts");
+    expect(projCsv.csv).toContain("Adjustments / Credits");
+    expect(projCsv.csv).toContain("Budget Remaining");
+
+    const staffProjCsv = await service.exportReportCsv(
+      { reportType: "projects", format: "csv", page: 1, pageSize: 200, sortOrder: "desc", includeSandbox: false },
+      "staff"
+    );
+    expect(staffProjCsv.csv).not.toContain("Approved Budget");
+    expect(staffProjCsv.csv).not.toContain("Direct Labor & Services");
+    expect(staffProjCsv.csv).not.toContain("Total Project Cost");
+
     await service.recordPrintIntent(
       { reportType: "consumables", filters: { classification: "material" } },
       actor

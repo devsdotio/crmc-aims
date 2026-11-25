@@ -92,9 +92,7 @@ function AssetsViewContent() {
         filters.assignmentType !== "all" ? filters.assignmentType : undefined,
       sortBy: filters.sortBy,
       sortOrder:
-        filters.sortBy === "date"
-          ? ("desc" as const)
-          : sortOrder,
+        filters.sortBy === "date" ? ("desc" as const) : sortOrder,
     }),
     [
       listPage,
@@ -105,7 +103,6 @@ function AssetsViewContent() {
       filters.availability,
       filters.assignmentType,
       filters.sortBy,
-      filters.sortOrder,
       sortOrder,
     ]
   );
@@ -118,7 +115,7 @@ function AssetsViewContent() {
     refetch,
   } = useAssetsPaginatedQuery(listFilters);
 
-  const assets = pageData?.data ?? [];
+  const assets = useMemo(() => pageData?.data ?? [], [pageData]);
   const listMeta = pageData ?? {
     total: assets.length,
     page: listPage,

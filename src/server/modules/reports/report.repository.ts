@@ -54,6 +54,7 @@ import type {
   DepartmentReportRow,
   DepartmentReportSummary,
   MaintenanceLogItem,
+  ProjectDirectExpenseItem,
   ProjectReportRow,
   ProjectReportSummary,
 } from "@/types/reports";
@@ -2111,6 +2112,7 @@ export class ReportRepository {
           status: projects.status,
           startDate: projects.startDate,
           endDate: projects.endDate,
+          budget: projects.budget,
           managerName: projects.createdByName,
           description: projects.description,
           createdAt: projects.createdAt,
@@ -2149,6 +2151,15 @@ export class ReportRepository {
         suppliesValue: number;
         materialsCount: number;
         materialsValue: number;
+        laborValue: number;
+        travelValue: number;
+        mealsValue: number;
+        feesValue: number;
+        otherAccountsValue: number;
+        writeOffsValue: number;
+        sundryValue: number;
+        adjustmentsValue: number;
+        directExpensesValue: number;
         totalCost: number;
       }[],
       releasedConsumables: [] as {
@@ -2191,6 +2202,20 @@ export class ReportRepository {
         incurredOn: string | null;
         category: string;
       }[],
+      directExpenseRows: [] as {
+        projectId: string;
+        id: string;
+        lineType: string;
+        category: string;
+        description: string;
+        amount: number;
+        quantity: number | null;
+        unitCost: number | null;
+        incurredOn: string;
+        notes: string | null;
+        recordedByName: string | null;
+        metadata: { customCategory?: string } | null;
+      }[],
       releasedReqRows: [] as {
         projectId: string | null;
         id: string;
@@ -2218,6 +2243,7 @@ export class ReportRepository {
               releasedConsumables,
               assignedAssetsData,
               expenseRows,
+              directExpenseRows,
               releasedReqRows,
             ] = await Promise.all([
               db
@@ -2245,6 +2271,15 @@ export class ReportRepository {
                   suppliesValue: sql<number>`coalesce(sum(case when ${expenseIsStockSql} and not ${expenseIsMaterialSql} then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
                   materialsCount: sql<number>`coalesce(sum(case when ${expenseIsStockSql} and ${expenseIsMaterialSql} then ${projectExpenseLines.quantity}::numeric else 0 end), 0)::float`,
                   materialsValue: sql<number>`coalesce(sum(case when ${expenseIsStockSql} and ${expenseIsMaterialSql} then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  laborValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'labor' then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  travelValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'travel' then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  mealsValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'snacks' then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  feesValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'fees' then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  otherAccountsValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'other' then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  writeOffsValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'asset_writeoff' or (${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'broken_asset') then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  sundryValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} not in ('labor', 'travel', 'snacks', 'fees', 'other', 'broken_asset', 'adjustment') then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  adjustmentsValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'adjustment' or (${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} = 'adjustment') then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
+                  directExpensesValue: sql<number>`coalesce(sum(case when ${projectExpenseLines.lineType} = 'miscellaneous' and ${projectExpenseLines.category} not in ('broken_asset', 'adjustment') then ${projectExpenseLines.amount}::numeric else 0 end), 0)::float`,
                   totalCost: sql<number>`coalesce(sum(${projectExpenseLines.amount}::numeric), 0)::float`,
                 })
                 .from(projectExpenseLines)
@@ -2346,6 +2381,37 @@ export class ReportRepository {
               includeLineItems
                 ? db
                     .select({
+                      projectId: projectExpenseLines.projectId,
+                      id: projectExpenseLines.id,
+                      lineType: projectExpenseLines.lineType,
+                      category: projectExpenseLines.category,
+                      description: projectExpenseLines.description,
+                      amount: sql<number>`${projectExpenseLines.amount}::float`,
+                      quantity: sql<number | null>`${projectExpenseLines.quantity}::float`,
+                      unitCost: sql<number | null>`${projectExpenseLines.unitCost}::float`,
+                      incurredOn: projectExpenseLines.incurredOn,
+                      notes: projectExpenseLines.notes,
+                      recordedByName: projectExpenseLines.recordedByName,
+                      metadata: projectExpenseLines.metadata,
+                    })
+                    .from(projectExpenseLines)
+                    .where(
+                      and(
+                        inArray(projectExpenseLines.projectId, rowIds),
+                        inArray(projectExpenseLines.lineType, [
+                          "miscellaneous",
+                          "adjustment",
+                          "asset_writeoff",
+                        ]),
+                        ...(tenantId ? [eq(projectExpenseLines.tenantId, tenantId)] : []),
+                        ...expenseDateConds
+                      )
+                    )
+                    .orderBy(desc(projectExpenseLines.incurredOn))
+                : Promise.resolve([] as typeof emptyAgg.directExpenseRows),
+              includeLineItems
+                ? db
+                    .select({
                       projectId: consumableRequests.projectId,
                       id: consumableRequestReleaseAllocations.id,
                       requestCode: consumableRequests.requestCode,
@@ -2379,6 +2445,7 @@ export class ReportRepository {
               releasedConsumables,
               assignedAssetsData,
               expenseRows,
+              directExpenseRows,
               releasedReqRows,
             };
           })();
@@ -2474,6 +2541,31 @@ export class ReportRepository {
       });
     }
 
+    const projectDirectExpensesMap = new Map<string, ProjectDirectExpenseItem[]>();
+    for (const d of pageData.directExpenseRows) {
+      let list = projectDirectExpensesMap.get(d.projectId);
+      if (!list) {
+        list = [];
+        projectDirectExpensesMap.set(d.projectId, list);
+      }
+      list.push({
+        id: d.id,
+        lineType:
+          d.lineType === "adjustment" || d.lineType === "asset_writeoff"
+            ? d.lineType
+            : "miscellaneous",
+        category: d.category,
+        categoryLabel: d.metadata?.customCategory ?? null,
+        description: d.description,
+        amount: d.amount,
+        quantity: d.quantity,
+        unitCost: d.unitCost,
+        incurredOn: d.incurredOn,
+        notes: d.notes,
+        recordedByName: d.recordedByName,
+      });
+    }
+
     const data: ProjectReportRow[] = rows.map((r) => {
       const aCount = assetCountMap.get(r.id) ?? 0;
       const exp = expenseMap.get(r.id);
@@ -2494,10 +2586,17 @@ export class ReportRepository {
 
       const consumablesConsumedCount = (exp?.consumablesCount ?? 0) + (req?.count ?? 0);
       const consumablesValue = (exp?.consumablesValue ?? 0) + (req?.value ?? 0);
+      const directExpensesValue = exp?.directExpensesValue ?? 0;
+      const adjustmentsValue = exp?.adjustmentsValue ?? 0;
+      const writeOffsValue = exp?.writeOffsValue ?? 0;
       const totalProjectCost = (exp?.totalCost ?? 0) + (req?.value ?? 0);
       const sortedItems = (projectSuppliesMap.get(r.id) ?? []).sort((a, b) =>
         (b.incurredOn ?? "").localeCompare(a.incurredOn ?? "")
       );
+      const parsedBudget =
+        r.budget !== null && r.budget !== undefined && r.budget !== ""
+          ? Number(r.budget)
+          : null;
 
       return {
         id: r.id,
@@ -2511,6 +2610,7 @@ export class ReportRepository {
           | "cancelled",
         startDate: r.startDate ?? "",
         endDate: r.endDate ?? null,
+        budget: parsedBudget !== null && Number.isFinite(parsedBudget) ? parsedBudget : null,
         assignedAssetsCount: aCount,
         consumablesConsumedCount,
         consumablesValue,
@@ -2518,6 +2618,21 @@ export class ReportRepository {
         suppliesValue,
         materialsConsumedCount,
         materialsValue,
+        directExpensesValue,
+        adjustmentsValue,
+        writeOffsValue,
+        categoryTotals: {
+          supplies: suppliesValue,
+          materials: materialsValue,
+          labor: exp?.laborValue ?? 0,
+          travel: exp?.travelValue ?? 0,
+          meals: exp?.mealsValue ?? 0,
+          fees: exp?.feesValue ?? 0,
+          otherAccounts: exp?.otherAccountsValue ?? 0,
+          writeOffs: writeOffsValue,
+          sundry: exp?.sundryValue ?? 0,
+          adjustments: adjustmentsValue,
+        },
         totalProjectCost,
         managerName: r.managerName ?? null,
         description: r.description ?? null,
@@ -2525,6 +2640,7 @@ export class ReportRepository {
           ? {
               assignedAssets: projectAssetsMap.get(r.id) ?? [],
               consumedSupplies: sortedItems,
+              directExpenses: projectDirectExpensesMap.get(r.id) ?? [],
             }
           : {}),
       };

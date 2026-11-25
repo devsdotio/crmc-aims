@@ -352,14 +352,40 @@ describe("reports & print UI separation for Supplies vs Materials", () => {
               quantity: 1,
               amount: 5000,
             },
+            {
+              id: "4",
+              name: "Gravel Delivery (Manual)",
+              lineType: "material",
+              category: "miscellaneous",
+              quantity: 3,
+              amount: 4500,
+            },
+            {
+              id: "5",
+              name: "Truck Hauling Rental",
+              lineType: "miscellaneous",
+              category: "other",
+              categoryLabel: "Equipment Rental",
+              amount: 1800,
+            },
           ],
         },
       })
     );
     expect(indProj).toContain("3A. Consumable Supplies Dispatched");
     expect(indProj).toContain("3B. Operational &amp; Project Materials Dispatched");
-    expect(indProj).toContain("3C. Direct Labor &amp; Services (Miscellaneous)");
+    expect(indProj).toContain("3C. Direct Labor &amp; Contracted Services");
+    expect(indProj).toContain("3D. General &amp; Administrative Operating Expenses");
+    expect(indProj).toContain("Equipment Rental");
+    expect(indProj).not.toContain("(Miscellaneous)");
+    expect(indProj).not.toContain("Item / Expense Description");
+    expect(indProj).not.toContain("Truck Hauling Rental");
+    expect(indProj).toContain("Gravel Delivery (Manual)");
     expect(indProj).toContain("print-dossier-portrait");
+    expect(indProj).toContain("table-fixed");
+    expect(indProj).toContain("w-[47%]");
+    // Ensure section banners live inside <thead> rather than orphan wrapper divs
+    expect(indProj).toMatch(/<thead><tr[^>]*><th colSpan="\d+"[^>]*>[\s\S]*3B\. Operational &amp; Project Materials Dispatched/);
 
     const indAsset = renderToStaticMarkup(
       React.createElement(IndividualAssetPrintableReport, {

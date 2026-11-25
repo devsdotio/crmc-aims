@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Receipt,
@@ -19,6 +19,23 @@ import type {
 } from "@/types/projects";
 import { PROJECT_EXPENSE_CATEGORY_LABELS } from "@/types/projects";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  filterMoneyInput,
+  filterSignedDecimalInput,
+  parseMoney,
+  parseSignedDecimal,
+} from "@/lib/numeric-input";
+import { getLocalDateString } from "@/lib/project-expense-accounting";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
+
+const CUSTOM_ACCOUNT_PRESETS = [
+  "Equipment Rental",
+  "Utilities & Power",
+  "Subcontracting",
+  "Freight & Hauling",
+  "Site Security",
+  "Repairs & Maintenance",
+] as const;
 
 export type ExpenseFormInput = {
   lineType: "miscellaneous" | "adjustment";
@@ -44,40 +61,38 @@ export function AddEditExpenseDialog({
   const isEdit = Boolean(expense);
   const [form, setForm] = useState<ExpenseFormInput>({
     lineType: "miscellaneous",
-    category: "miscellaneous",
+    category: "labor",
     categoryLabel: "",
     description: "",
     amount: "",
-    incurredOn: new Date().toISOString().slice(0, 10),
+    incurredOn: getLocalDateString(),
     notes: "",
   });
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen, dialogRef, handleCloseSafe);
 
   useEffect(() => {
     if (!isOpen) return;
     setForm({
       lineType:
         expense?.lineType === "adjustment" ? "adjustment" : "miscellaneous",
-      category: expense?.category ?? "miscellaneous",
+      category: expense?.category ?? "labor",
       categoryLabel: expense?.categoryLabel ?? "",
       description: expense?.description ?? "",
       amount: expense?.amount ?? "",
-      incurredOn: expense?.incurredOn ?? new Date().toISOString().slice(0, 10),
+      incurredOn: expense?.incurredOn ?? getLocalDateString(),
       notes: expense?.notes ?? "",
     });
     setError("");
     setIsSubmitting(false);
   }, [isOpen, expense]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   const categoryOptions = useMemo(
     () =>
@@ -103,16 +118,19 @@ export function AddEditExpenseDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.description.trim()) {
-      setError("Description is required.");
+      setError("Missing expense description — enter what was purchased or paid (e.g. Site electrician labor, Gravel delivery).");
       return;
     }
-    const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount === 0) {
-      setError("Amount must be a non-zero number.");
+    const parsedAmount =
+      form.lineType === "adjustment"
+        ? parseSignedDecimal(form.amount)
+        : parseMoney(form.amount);
+    if (parsedAmount === null || parsedAmount === 0) {
+      setError("Invalid amount — enter a non-zero peso value (e.g. 1250.00).");
       return;
     }
-    if (form.lineType === "miscellaneous" && amount < 0) {
-      setError("Expenses must be positive. Use Adjustment / credit for refunds.");
+    if (form.lineType === "miscellaneous" && parsedAmount < 0) {
+      setError("Negative spend is blocked on Operating Expenses — switch Entry Type to Adjustment / Credit to log refunds or reversals.");
       return;
     }
     if (
@@ -120,7 +138,7 @@ export function AddEditExpenseDialog({
       form.category === "other" &&
       !form.categoryLabel.trim()
     ) {
-      setError("Enter a custom category for Other.");
+      setError("Custom account name required — pick a preset account chip or enter a descriptive COA label (e.g. Equipment Rental).");
       return;
     }
 
@@ -129,6 +147,7 @@ export function AddEditExpenseDialog({
     try {
       await onSubmit({
         ...form,
+        amount: parsedAmount.toFixed(2),
         description: form.description.trim(),
         notes: form.notes.trim(),
         categoryLabel: form.categoryLabel.trim(),
@@ -137,7 +156,7 @@ export function AddEditExpenseDialog({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save expense.");
+      setError(err instanceof Error ? err.message : "Unable to save expense entry. Verify fields and permissions, then retry.");
       setIsSubmitting(false);
     }
   };
@@ -150,22 +169,24 @@ export function AddEditExpenseDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="expense-form-heading"
-        className="relative w-full max-w-md bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150"
+        tabIndex={-1}
+        className="relative w-full max-w-md bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent shrink-0">
               {isEdit ? <Pencil className="h-4 w-4" /> : <Receipt className="h-4 w-4" />}
             </div>
             <div>
               <h2 id="expense-form-heading" className="text-sm font-bold text-text">
-                {isEdit ? "Edit Expense" : "Add Expense"}
+                {isEdit ? "Edit Expense Entry" : "Record Direct Expense"}
               </h2>
               <p className="text-[11px] text-text-secondary">
-                Unexpected costs, travel, snacks, or budget adjustments
+                Direct labor, transport, permits, utilities, or credit adjustments
               </p>
             </div>
           </div>
@@ -173,17 +194,17 @@ export function AddEditExpenseDialog({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {/* Line Type Pill Toggle */}
           <div>
-            <label className={labelClass}>Expense Type</label>
+            <label className={labelClass}>Entry Type</label>
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-bg-subtle border border-border">
               <button
                 type="button"
@@ -193,7 +214,7 @@ export function AddEditExpenseDialog({
                     lineType: "miscellaneous",
                     category:
                       f.category === "adjustment"
-                        ? "miscellaneous"
+                        ? "labor"
                         : f.category,
                   }))
                 }
@@ -204,7 +225,7 @@ export function AddEditExpenseDialog({
                     : "text-text-secondary hover:text-text hover:bg-bg"
                 )}
               >
-                Expense / Misc
+                Operating Expense
               </button>
               <button
                 type="button"
@@ -227,13 +248,13 @@ export function AddEditExpenseDialog({
             </div>
           </div>
 
-          {/* Category Dropdown (if miscellaneous) */}
+          {/* Category Dropdown (if operating expense) */}
           {form.lineType === "miscellaneous" && (
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label htmlFor="exp-cat" className={labelClass}>
-                    Category
+                    Accounting Category <span className="text-accent">*</span>
                   </label>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-accent px-1.5 py-0.5 rounded bg-accent/10">
                     <Tag className="h-2.5 w-2.5" />
@@ -252,23 +273,44 @@ export function AddEditExpenseDialog({
                     }))
                   }
                   options={categoryOptions}
-                  placeholder="Type to find a category…"
+                  placeholder="Select accounting category…"
                 />
               </div>
               {form.category === "other" && (
-                <div>
+                <div className="space-y-2">
                   <label htmlFor="exp-cat-label" className={labelClass}>
-                    Custom category <span className="text-accent">*</span>
+                    Specify Expense Account Title <span className="text-accent">*</span>
                   </label>
                   <input
                     id="exp-cat-label"
                     value={form.categoryLabel}
+                    aria-required="true"
+                    aria-invalid={Boolean(error && !form.categoryLabel.trim())}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, categoryLabel: e.target.value }))
                     }
                     className={fieldClass}
-                    placeholder="e.g. Permits, utilities, catering"
+                    placeholder="e.g. Equipment Rental, Utilities & Power"
                   />
+                  <div className="flex flex-wrap gap-1.5">
+                    {CUSTOM_ACCOUNT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({ ...f, categoryLabel: preset }))
+                        }
+                        className={cn(
+                          "px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer",
+                          form.categoryLabel === preset
+                            ? "bg-accent/15 border-accent text-accent"
+                            : "bg-bg-subtle border-border text-text-secondary hover:text-text"
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -286,11 +328,13 @@ export function AddEditExpenseDialog({
               <input
                 id="exp-desc"
                 value={form.description}
+                aria-required="true"
+                aria-invalid={Boolean(error && !form.description.trim())}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, description: e.target.value }))
                 }
                 className={cn(fieldClass, "pl-9")}
-                placeholder="e.g. Site visit fuel, crew meals, permits"
+                placeholder="e.g. Electrician labor, delivery freight, building permit"
                 autoFocus
               />
             </div>
@@ -308,19 +352,24 @@ export function AddEditExpenseDialog({
                 </span>
                 <input
                   id="exp-amount"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  aria-required="true"
                   value={form.amount}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, amount: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const next =
+                      form.lineType === "adjustment"
+                        ? filterSignedDecimalInput(e.target.value)
+                        : filterMoneyInput(e.target.value);
+                    if (next !== null) setForm((f) => ({ ...f, amount: next }));
+                  }}
                   className={cn(fieldClass, "pl-7 font-mono tabular-nums")}
-                  placeholder={form.lineType === "adjustment" ? "±0.00" : "0.00"}
+                  placeholder={form.lineType === "adjustment" ? "-500.00" : "0.00"}
                 />
               </div>
               {form.lineType === "adjustment" && (
                 <p className="text-[10px] text-text-secondary mt-1">
-                  Use negative values for refunds / credits.
+                  Prefix with <span className="font-mono font-bold">-</span> for credits / refunds.
                 </p>
               )}
             </div>

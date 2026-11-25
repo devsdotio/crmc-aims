@@ -216,15 +216,44 @@ export class ReportService {
       result.summary.totalProjectSpend = 0;
       result.data = result.data.map((row) => ({
         ...row,
+        budget: null,
         consumablesValue: null,
         suppliesValue: null,
         materialsValue: null,
+        directExpensesValue: null,
+        adjustmentsValue: null,
+        writeOffsValue: null,
+        ...(row.categoryTotals
+          ? {
+              categoryTotals: {
+                supplies: null,
+                materials: null,
+                labor: null,
+                travel: null,
+                meals: null,
+                fees: null,
+                otherAccounts: null,
+                writeOffs: null,
+                sundry: null,
+                adjustments: null,
+              },
+            }
+          : {}),
         totalProjectCost: null,
         consumedSupplies: row.consumedSupplies?.map((s) => ({
           ...s,
           unitCost: null,
           totalCost: null,
         })),
+        ...(row.directExpenses
+          ? {
+              directExpenses: row.directExpenses.map((d) => ({
+                ...d,
+                amount: null,
+                unitCost: null,
+              })),
+            }
+          : {}),
       }));
     }
 
@@ -561,33 +590,67 @@ export class ReportService {
           "Materials Consumed",
           "Total Consumables Consumed",
           ...(canViewCosts
-            ? ["Supplies Value", "Materials Value", "Consumables Value", "Total Project Cost"]
+            ? [
+                "Approved Budget",
+                "Supplies Value",
+                "Materials Value",
+                "Direct Labor & Services",
+                "Travel & Transportation",
+                "Meals & Provisions",
+                "Permits, Taxes & Fees",
+                "Other Operating Accounts",
+                "Asset Write-Offs",
+                "Sundry / Miscellaneous",
+                "Direct Expenses Total",
+                "Adjustments / Credits",
+                "Total Project Cost",
+                "Budget Remaining",
+              ]
             : []),
           "Manager",
           "Description",
         ];
-        const rows = res.data.map((r) => [
-          r.projectCode,
-          r.projectName,
-          r.department,
-          r.status,
-          r.startDate,
-          r.endDate || "",
-          r.assignedAssetsCount,
-          r.suppliesConsumedCount ?? 0,
-          r.materialsConsumedCount ?? 0,
-          r.consumablesConsumedCount,
-          ...(canViewCosts
-            ? [
-                r.suppliesValue != null ? r.suppliesValue.toFixed(2) : "",
-                r.materialsValue != null ? r.materialsValue.toFixed(2) : "",
-                r.consumablesValue != null ? r.consumablesValue.toFixed(2) : "",
-                r.totalProjectCost != null ? r.totalProjectCost.toFixed(2) : "",
-              ]
-            : []),
-          r.managerName || "",
-          r.description || "",
-        ]);
+        const rows = res.data.map((r) => {
+          const ct = r.categoryTotals;
+          const remainingBudget =
+            r.budget != null && r.totalProjectCost != null
+              ? (r.budget - r.totalProjectCost).toFixed(2)
+              : "";
+          return [
+            r.projectCode,
+            r.projectName,
+            r.department,
+            r.status,
+            r.startDate,
+            r.endDate || "",
+            r.assignedAssetsCount,
+            r.suppliesConsumedCount ?? 0,
+            r.materialsConsumedCount ?? 0,
+            r.consumablesConsumedCount,
+            ...(canViewCosts
+              ? [
+                  r.budget != null ? r.budget.toFixed(2) : "",
+                  r.suppliesValue != null ? r.suppliesValue.toFixed(2) : "",
+                  r.materialsValue != null ? r.materialsValue.toFixed(2) : "",
+                  ct?.labor != null ? ct.labor.toFixed(2) : "0.00",
+                  ct?.travel != null ? ct.travel.toFixed(2) : "0.00",
+                  ct?.meals != null ? ct.meals.toFixed(2) : "0.00",
+                  ct?.fees != null ? ct.fees.toFixed(2) : "0.00",
+                  ct?.otherAccounts != null ? ct.otherAccounts.toFixed(2) : "0.00",
+                  (r.writeOffsValue ?? ct?.writeOffs) != null
+                    ? Number(r.writeOffsValue ?? ct?.writeOffs ?? 0).toFixed(2)
+                    : "0.00",
+                  ct?.sundry != null ? ct.sundry.toFixed(2) : "0.00",
+                  r.directExpensesValue != null ? r.directExpensesValue.toFixed(2) : "0.00",
+                  r.adjustmentsValue != null ? r.adjustmentsValue.toFixed(2) : "0.00",
+                  r.totalProjectCost != null ? r.totalProjectCost.toFixed(2) : "",
+                  remainingBudget,
+                ]
+              : []),
+            r.managerName || "",
+            r.description || "",
+          ];
+        });
         return {
           filename: `project-report-${dateStamp}.csv`,
           csv: toCsv(headers, rows),
