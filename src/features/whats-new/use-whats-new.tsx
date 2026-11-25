@@ -8,7 +8,7 @@ import React, {
   useCallback,
   type ReactNode,
 } from "react";
-import type { WhatsNewContextValue } from "./types";
+import type { SpotlightTourId, WhatsNewContextValue } from "./types";
 import { WHATS_NEW_REGISTRY, getFeatureById } from "./registry";
 import {
   isFeatureSeen,
@@ -19,11 +19,14 @@ import {
   WHATS_NEW_UPDATE_EVENT,
 } from "./storage";
 import { WhatsNewDialog } from "./whats-new-dialog";
+import { SheetSpotlightTour } from "./sheet-spotlight-tour";
 
 const WhatsNewContext = createContext<WhatsNewContextValue | null>(null);
 
 export function WhatsNewProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isQuickTourOpen, setIsQuickTourOpen] = useState(false);
+  const [activeTourId, setActiveTourId] = useState<SpotlightTourId>("projects-sheet");
   const [activeFeatureId, setActiveFeatureId] = useState<string | null>(null);
   const [unseenCount, setUnseenCount] = useState(0);
   const [hasUnseenNew, setHasUnseenNew] = useState(false);
@@ -53,6 +56,7 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
 
   const openWhatsNew = useCallback(
     (featureId?: string) => {
+      setIsQuickTourOpen(false);
       setActiveFeatureId(featureId || null);
       setIsOpen(true);
     },
@@ -61,6 +65,17 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
 
   const closeWhatsNew = useCallback(() => {
     setIsOpen(false);
+    refreshUnseenCount();
+  }, [refreshUnseenCount]);
+
+  const openQuickTour = useCallback((tourId: SpotlightTourId = "projects-sheet") => {
+    setIsOpen(false);
+    setActiveTourId(tourId);
+    setIsQuickTourOpen(true);
+  }, []);
+
+  const closeQuickTour = useCallback(() => {
+    setIsQuickTourOpen(false);
     refreshUnseenCount();
   }, [refreshUnseenCount]);
 
@@ -83,6 +98,8 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
 
   const value: WhatsNewContextValue = {
     isOpen,
+    isQuickTourOpen,
+    activeTourId,
     activeFeature,
     activeFeatureId,
     allFeatures: WHATS_NEW_REGISTRY,
@@ -90,6 +107,8 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
     hasUnseenNew,
     openWhatsNew,
     closeWhatsNew,
+    openQuickTour,
+    closeQuickTour,
     isFeatureSeen,
     markAsSeen: handleMarkSeen,
     markAllAsSeen: handleMarkAllSeen,
@@ -104,6 +123,23 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
         initialFeatureId={activeFeatureId}
         features={WHATS_NEW_REGISTRY}
         onMarkSeen={handleMarkSeen}
+        onLaunchQuickTour={openQuickTour}
+      />
+      <SheetSpotlightTour
+        isOpen={isQuickTourOpen}
+        initialTourId={activeTourId}
+        onClose={closeQuickTour}
+        onFinish={() =>
+          handleMarkSeen(
+            activeTourId === "projects-sheet"
+              ? "projects-accounting-audit-v1-4"
+              : "asset-sheet-button-layout"
+          )
+        }
+        onViewCatalog={() => {
+          closeQuickTour();
+          openWhatsNew();
+        }}
       />
     </WhatsNewContext.Provider>
   );

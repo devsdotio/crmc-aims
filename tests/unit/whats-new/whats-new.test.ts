@@ -5,6 +5,10 @@ import {
   LATEST_FEATURE,
 } from "@/features/whats-new/registry";
 import {
+  PROJECT_SHEET_SPOTLIGHT_STEPS,
+  SHEET_SPOTLIGHT_STEPS,
+} from "@/features/whats-new/sheet-spotlight-tour";
+import {
   isFeatureSeen,
   markFeatureSeen,
   markAllFeaturesSeen,
@@ -20,11 +24,28 @@ describe("WhatsNew Feature Registry", () => {
     expect(WHATS_NEW_REGISTRY.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("includes the latest supplies and materials UI release", () => {
+  it("includes the latest project accounting, print layout, and search release", () => {
+    const feature = getFeatureById("projects-accounting-audit-v1-4");
+    expect(feature).toBeDefined();
+    expect(feature?.category).toBe("Projects");
+    expect(feature?.isNew).toBe(true);
+    expect(feature?.tourId).toBe("projects-sheet");
+    expect(feature?.steps.length).toBe(4);
+  });
+
+  it("includes reports priority hub and disbursements pagination release", () => {
+    const feature = getFeatureById("reports-visual-disbursements-v1-3-1");
+    expect(feature).toBeDefined();
+    expect(feature?.category).toBe("Reports");
+    expect(feature?.isNew).toBe(false);
+    expect(feature?.steps.length).toBe(2);
+  });
+
+  it("archives the previous supplies and materials UI release", () => {
     const feature = getFeatureById("supplies-materials-portal-v1-3");
     expect(feature).toBeDefined();
     expect(feature?.category).toBe("Requests");
-    expect(feature?.isNew).toBe(true);
+    expect(feature?.isNew).toBe(false);
     expect(feature?.steps.length).toBe(4);
   });
 
@@ -104,7 +125,7 @@ describe("WhatsNew Storage & Seen State", () => {
     expect(getUnseenNewFeaturesCount()).toBe(1);
 
     // After viewing the latest new feature (e.g. via tour or dialog)
-    markFeatureSeen("supplies-materials-portal-v1-3");
+    markFeatureSeen("projects-accounting-audit-v1-4");
     expect(hasUnseenNewFeatures()).toBe(false);
     expect(getUnseenNewFeaturesCount()).toBe(0);
   });
@@ -126,5 +147,19 @@ describe("WhatsNew Storage & Seen State", () => {
     resetSeenFeatures();
     expect(getUnseenFeaturesCount()).toBe(WHATS_NEW_REGISTRY.length);
     expect(hasUnseenNewFeatures()).toBe(true);
+  });
+});
+
+describe("Quick Tour Spotlight Steps", () => {
+  it("provides valid steps for both Projects Sheet and Asset Sheet tours", () => {
+    expect(PROJECT_SHEET_SPOTLIGHT_STEPS.length).toBeGreaterThanOrEqual(4);
+    expect(SHEET_SPOTLIGHT_STEPS.length).toBeGreaterThanOrEqual(4);
+
+    for (const step of [...PROJECT_SHEET_SPOTLIGHT_STEPS, ...SHEET_SPOTLIGHT_STEPS]) {
+      expect(step.target).toBeTruthy();
+      expect(step.title).toBeTruthy();
+      expect(step.whyChanged).toBeTruthy();
+      expect(step.benefits.length).toBeGreaterThan(0);
+    }
   });
 });

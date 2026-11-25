@@ -2,6 +2,110 @@ import type { WhatsNewFeature } from "./types";
 
 export const WHATS_NEW_REGISTRY: WhatsNewFeature[] = [
   {
+    id: "projects-accounting-audit-v1-4",
+    version: "v1.4.0",
+    releaseDate: "November 2026",
+    title: "Project Accounting Standards, Print Layouts & Expense Search",
+    tagline:
+      "COA-aligned project cost ledgers, compact accounting-grouped printouts, approved budget tracking, and instant expense search across sheets & reports.",
+    category: "Projects",
+    badge: "Latest Update",
+    isNew: true,
+    tourId: "projects-sheet",
+    steps: [
+      {
+        badge: "COA Accounts · CSV Exports",
+        title: "COA-Aligned Expense Classification & Exports",
+        subtitle: "No more collapsing distinct costs into miscellaneous",
+        description:
+          "Project expenses, inventory charges, manual materials, write-offs, and credits now map cleanly to standardized Chart of Accounts groups (50203-01 through 50299-99) across the Project Sheet, Cost Statement, and CSV exports.",
+        highlights: [
+          "Supplies (50203-01) and Construction Materials (50203-02) remain separated from Direct Labor (50213-01) and Operating G&A (50299-01)",
+          "Custom Expense entry lets staff select an accounting category chip with required manual unit pricing",
+          "Projects & Report CSV exports break out Budgets, Direct Materials, Supplies, Labor, Operating G&A, Write-Offs, and Adjustments",
+        ],
+        mockupType: "projects-coa-groups-ui",
+      },
+      {
+        badge: "Print Layouts · Compact Columns",
+        title: "Accounting-Grouped Cost Statements & Compact Printout",
+        subtitle: "Row-level categories, group subtotals, and wide Supply / Material columns",
+        description:
+          "Printed Project Cost Statements and Individual Project Dossiers now group expenses under COA section headers while showing each row's explicit category badge—using fixed column widths so item names stay readable across clean multi-page breaks.",
+        highlights: [
+          "Dedicated Category column and double-underlined group subtotals in every COA section",
+          "Redundant Expense Description column removed; Supply / Material Item column widened up to 47% (Dossier) and 41% (Cost Statement) to cut vertical bloat",
+          "Section banners now live inside repeating table headers so banners never orphan before page breaks",
+        ],
+        mockupType: "projects-print-compact-ui",
+      },
+      {
+        badge: "Project Search · Live Totals",
+        title: "Instant Project Expense Search & Account Filter Chips",
+        subtitle: "Find any line item across Project Sheets and Report Dossiers",
+        description:
+          "Filter and search project expenses in real time by item description, stock code, COA category, notes, logger name, date, or amount directly inside both the Project Detail Sheet and Report Project Dossier.",
+        highlights: [
+          "Real-time expense search bar with one-click clear button and actionable empty-state reset",
+          "Combine text search with COA account filter pills (Materials, Direct Labor, Operating G&A, Write-Offs)",
+          "Live Filtered Total readout updates automatically as you search or filter",
+        ],
+        mockupType: "projects-expense-search-ui",
+      },
+      {
+        badge: "Budgets · KPI Strip · Quick Tour",
+        title: "Approved Budgets, KPI Strip & Interactive Sheet Tour",
+        subtitle: "Budget governance cards, pagination-safe drawers & guided tour",
+        description:
+          "Projects now surface Approved Budget, Net Spent, and Remaining cap metrics alongside 4-card KPI stats, pagination-safe drawer selection, full focus trapping, and a dedicated Project Sheet Quick Tour.",
+        highlights: [
+          "4-card Projects KPI bar tracks Active Projects, Approved Budgets, Net Spend, and Completion progress",
+          "Decimal-friendly numeric inputs, keyboard focus trapping, and background-refetch safe sheet state",
+          "Launch the Interactive Quick Tour anytime from the Project Sheet header or sidebar menu",
+        ],
+        mockupType: "projects-budget-kpi-ui",
+      },
+    ],
+  },
+  {
+    id: "reports-visual-disbursements-v1-3-1",
+    version: "v1.3.1",
+    releaseDate: "November 2026",
+    title: "Reports Priority Hub, Interactive Charts & Disbursements Pagination",
+    tagline:
+      "Visual operational priority hub, interactive valuation & spend charts, borrowed custody badges, and server-paginated disbursement ledgers.",
+    category: "Reports",
+    badge: "Analytics & Finance",
+    isNew: false,
+    steps: [
+      {
+        badge: "Executive Analytics · Charts",
+        title: "Operational Priority Hub & Interactive Valuation Charts",
+        subtitle: "Faster visual diagnosis across assets, categories, and custody",
+        description:
+          "Reports replace dense text matrices with a visual Operational Priority Hub, interactive Category Valuation & Spend Trend bar charts, General Services visibility, and top-aligned Letter/Legal printouts.",
+        highlights: [
+          "Interactive Category Valuation and Spend Trend charts with hover breakdowns and crisp card borders",
+          "Borrowed Custody badges and home-department preservation across Asset, Department, and Maintenance reports",
+          "Top-aligned print tables across Executive, Asset Register, and Individual Department dossiers",
+        ],
+        mockupType: "reports-priority-charts-ui",
+      },
+      {
+        badge: "Vouchers & Petty Cash",
+        title: "Paginated Disbursements & URL-Persisted Filters",
+        subtitle: "Responsive disbursement queues cleanly separated by status and page",
+        description:
+          "Disbursement Vouchers and Petty Cash tables now paginate smoothly with server-backed queries, persistent filters, and cleaner detail sheets.",
+        highlights: [
+          "Fast paginated browsing across Vouchers and Petty Cash without client-side sluggishness",
+          "Consistent table spacing, status badges, and detail drawer actions",
+        ],
+        mockupType: "disbursements-pagination-ui",
+      },
+    ],
+  },
+  {
     id: "supplies-materials-portal-v1-3",
     version: "v1.3.0",
     releaseDate: "November 2026",
@@ -9,8 +113,8 @@ export const WHATS_NEW_REGISTRY: WhatsNewFeature[] = [
     tagline:
       "Separate Supplies, Materials, and Mixed views across your portal and queues—plus a unified Request Cart, live stock checks, and pending request editing.",
     category: "Requests",
-    badge: "Latest Update",
-    isNew: true,
+    badge: "Feature Release",
+    isNew: false,
     steps: [
       {
         badge: "Supplies · Materials · Mixed",

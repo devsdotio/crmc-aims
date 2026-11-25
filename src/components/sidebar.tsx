@@ -35,6 +35,7 @@ import {
   Bug,
   Search,
   Sparkles,
+  Compass,
 } from "lucide-react";
 import { performSignOut } from "@/lib/auth/sign-out-client";
 import { TextWeightToggle } from "@/components/text-weight-toggle";
@@ -111,7 +112,7 @@ export default function Sidebar({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
-  const { openWhatsNew, unseenCount, hasUnseenNew } = useWhatsNew();
+  const { openWhatsNew, openQuickTour, unseenCount, hasUnseenNew } = useWhatsNew();
 
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
 
@@ -1173,6 +1174,20 @@ export default function Sidebar({
                       {unseenCount}
                     </span>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    openQuickTour(
+                      pathname.startsWith("/assets") ? "asset-sheet" : "projects-sheet"
+                    );
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-white/85 hover:bg-white/10 hover:text-white transition-colors cursor-pointer group"
+                >
+                  <Compass className="w-4 h-4 text-accent/80 group-hover:text-accent transition-colors" />
+                  <span className="font-medium">Quick Tour</span>
                 </button>
 
                 <button
