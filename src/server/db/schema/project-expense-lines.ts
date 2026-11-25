@@ -56,6 +56,10 @@ export type ProjectExpenseMetadata = {
   consumableCode?: string;
   consumableName?: string;
   consumableUnit?: string;
+  /** Snapshotted consumable classification (`supply` vs `material`) for COA export classification. */
+  consumableClassification?: "supply" | "material";
+  /** Snapshotted consumable inventory category label (e.g., Electrical, Office Supplies). */
+  consumableCategory?: string;
   /** Custom label when category is `other`. */
   customCategory?: string;
   /** Links a project charge to the originating stock issue movement. */

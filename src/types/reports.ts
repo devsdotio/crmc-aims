@@ -417,6 +417,20 @@ export interface ConsumedSupplyItem {
 
 // ─── 8. Project Report ────────────────────────────────────────────────────────
 
+export interface ProjectDirectExpenseItem {
+  id: string;
+  lineType: "miscellaneous" | "adjustment" | "asset_writeoff";
+  category: string;
+  categoryLabel?: string | null;
+  description: string;
+  amount: number | null;
+  quantity?: number | null;
+  unitCost?: number | null;
+  incurredOn: string;
+  notes?: string | null;
+  recordedByName?: string | null;
+}
+
 export interface ProjectReportRow {
   id: string;
   projectCode: string;
@@ -425,6 +439,7 @@ export interface ProjectReportRow {
   status: "active" | "completed" | "on_hold" | "cancelled";
   startDate: string;
   endDate: string | null;
+  budget?: number | null;
   assignedAssetsCount: number;
   consumablesConsumedCount: number;
   consumablesValue: number | null;
@@ -432,11 +447,27 @@ export interface ProjectReportRow {
   suppliesValue?: number | null;
   materialsConsumedCount?: number;
   materialsValue?: number | null;
+  directExpensesValue?: number | null;
+  adjustmentsValue?: number | null;
+  writeOffsValue?: number | null;
+  categoryTotals?: {
+    supplies: number | null;
+    materials: number | null;
+    labor: number | null;
+    travel: number | null;
+    meals: number | null;
+    fees: number | null;
+    otherAccounts: number | null;
+    writeOffs: number | null;
+    sundry: number | null;
+    adjustments: number | null;
+  };
   totalProjectCost: number | null;
   managerName: string | null;
   description: string | null;
   assignedAssets?: AssignedAssetItem[];
   consumedSupplies?: ConsumedSupplyItem[];
+  directExpenses?: ProjectDirectExpenseItem[];
 }
 
 export interface ProjectReportSummary {

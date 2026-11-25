@@ -164,6 +164,7 @@ export const useConsumableOnProjectSchema = z.object({
 export const manualMaterialItemSchema = z.object({
   materialName: z.string().trim().min(1, "Material name is required.").max(255),
   description: z.string().trim().max(2000).optional().nullable(),
+  unit: z.string().trim().max(32).optional().nullable(),
   quantity: z
     .union([z.string(), z.number()])
     .transform((value, ctx) => {
@@ -180,6 +181,13 @@ export const manualMaterialItemSchema = z.object({
   unitCost: z
     .union([z.string(), z.number()])
     .transform((value, ctx) => {
+      if (value === "" || value === null || value === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Unit cost is required (enter 0 for zero-cost items).",
+        });
+        return z.NEVER;
+      }
       const n = typeof value === "number" ? value : Number(value);
       if (!Number.isFinite(n) || n < 0) {
         ctx.addIssue({

@@ -36,6 +36,7 @@ import {
 
 import { projectIdSchema } from "./project.validation";
 import { formatQty, toQty } from "@/lib/qty";
+import { normalizeConsumableClassification } from "@/lib/consumable-classification";
 
 function formatMoney(value: string | null | undefined): string | null {
   if (value === null || value === undefined || value === "") return null;
@@ -67,6 +68,8 @@ function toDTO(row: ProjectExpenseLineRow): ProjectExpenseLineDTO {
     consumableCode: metadata.consumableCode ?? null,
     consumableName: metadata.consumableName ?? null,
     consumableUnit: metadata.consumableUnit ?? null,
+    consumableClassification: metadata.consumableClassification ?? null,
+    consumableCategory: metadata.consumableCategory ?? null,
   };
 }
 
@@ -146,7 +149,35 @@ export class ProjectExpenseService {
     const project = await this.projects.findById(projectId, undefined, tenantId);
     if (!project) throw new NotFoundError("Project", projectId);
     const rows = await this.expenses.listByProject(projectId, undefined, tenantId);
-    return rows.map(toDTO);
+    const dtos = rows.map(toDTO);
+
+    const missingIds = dtos
+      .filter(
+        (d) =>
+          d.consumableId &&
+          (!d.consumableClassification || !d.consumableCategory)
+      )
+      .map((d) => d.consumableId as string);
+
+    if (
+      missingIds.length > 0 &&
+      typeof this.consumables.listClassificationMetaByIds === "function"
+    ) {
+      const metaMap = await this.consumables.listClassificationMetaByIds(
+        missingIds,
+        undefined,
+        tenantId
+      );
+      for (const dto of dtos) {
+        if (!dto.consumableId) continue;
+        const meta = metaMap.get(dto.consumableId);
+        if (!meta) continue;
+        dto.consumableClassification ??= meta.classification;
+        dto.consumableCategory ??= meta.category;
+      }
+    }
+
+    return dtos;
   }
 
   async create(
@@ -220,6 +251,10 @@ export class ProjectExpenseService {
         const totalAmount = (qtyNum * unitNum).toFixed(2);
         const notesParts = [item.description, item.notes].filter(Boolean);
 
+        const metadata: ProjectExpenseMetadata = item.unit?.trim()
+          ? { consumableUnit: item.unit.trim() }
+          : {};
+
         const row = await this.expenses.create(
           {
             tenantId: actor.tenantId,
@@ -234,7 +269,7 @@ export class ProjectExpenseService {
             assetId: null,
             incurredOn: item.incurredOn ?? todayDateString(),
             notes: notesParts.length > 0 ? notesParts.join(" · ") : null,
-            metadata: {},
+            metadata,
             recordedByUserId: actor.userId,
             recordedByName: actor.displayName,
           },
@@ -413,6 +448,10 @@ export class ProjectExpenseService {
         consumableCode: item.itemCode,
         consumableName: item.name,
         consumableUnit: item.unit,
+        consumableClassification: normalizeConsumableClassification(
+          item.classification
+        ),
+        consumableCategory: item.category,
         stockMovementId: movementIds[0],
         stockMovementIds: movementIds,
       };

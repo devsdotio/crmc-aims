@@ -39,6 +39,8 @@ export type ProjectExpenseLineDTO = {
   consumableCode?: string | null;
   consumableName?: string | null;
   consumableUnit?: string | null;
+  consumableClassification?: "supply" | "material" | null;
+  consumableCategory?: string | null;
 };
 
 export type ListExpenseFilters = {

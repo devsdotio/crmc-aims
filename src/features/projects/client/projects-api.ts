@@ -41,6 +41,7 @@ export type UpdateProjectExpensePayload = Partial<CreateProjectExpensePayload>;
 export type ManualMaterialItemPayload = {
   materialName: string;
   description?: string | null;
+  unit?: string | null;
   quantity: string | number;
   unitCost: string | number;
   incurredOn?: string;

@@ -207,7 +207,10 @@ export class ProjectProgressService {
   ): Promise<ProjectProgressIndicatorDTO> {
     const projectId = projectIdSchema.parse(rawProjectId);
     const indicatorId = indicatorIdSchema.parse(rawIndicatorId);
-    await this.requireProject(projectId, actor.tenantId);
+    const project = await this.requireProject(projectId, actor.tenantId);
+    if (project.status === "completed") {
+      throw new ConflictError("Completed projects cannot be modified.");
+    }
 
     const existing = await this.repo.findById(indicatorId, undefined, actor.tenantId);
     if (!existing || existing.projectId !== projectId) {
