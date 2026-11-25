@@ -58,7 +58,7 @@ export const PROJECT_SHEET_SPOTLIGHT_STEPS: SpotlightStep[] = [
     description:
       "Launch COA-grouped printable Cost Statements, Milestone Progress Sheets, or the Individual Project Dossier in one click.",
     benefits: [
-      "Cost Ledger prints COA-grouped accounts (50203-01 to 50299-99) and exports matching CSV files",
+      "Cost Ledger prints COA-grouped accounts (50203-01 to 50990-00) and exports matching CSV files",
       "Compact table-fixed columns widen Supply / Material Item names so rows stay clean on paper",
       "Launch this interactive Quick Tour anytime from the header Compass button",
     ],

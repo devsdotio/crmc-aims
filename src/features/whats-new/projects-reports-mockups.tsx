@@ -55,14 +55,14 @@ export function ProjectsReportsMockup({
               tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
             },
             {
-              code: "50213-01",
+              code: "50211-00",
               label: "Direct Labor & Contracted Services",
               cat: "Labor & Subcontract",
               amt: "₱28,500.00",
               tone: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
             },
             {
-              code: "50299-01",
+              code: "50200-99",
               label: "General & Admin Operating Expenses",
               cat: "Permits · Hauling",
               amt: "₱6,800.00",

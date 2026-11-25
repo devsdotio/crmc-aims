@@ -18,9 +18,9 @@ export const WHATS_NEW_REGISTRY: WhatsNewFeature[] = [
         title: "COA-Aligned Expense Classification & Exports",
         subtitle: "No more collapsing distinct costs into miscellaneous",
         description:
-          "Project expenses, inventory charges, manual materials, write-offs, and credits now map cleanly to standardized Chart of Accounts groups (50203-01 through 50299-99) across the Project Sheet, Cost Statement, and CSV exports.",
+          "Project expenses, inventory charges, manual materials, write-offs, and credits now map cleanly to standardized Chart of Accounts groups (50203-01 through 50990-00) across the Project Sheet, Cost Statement, and CSV exports.",
         highlights: [
-          "Supplies (50203-01) and Construction Materials (50203-02) remain separated from Direct Labor (50213-01) and Operating G&A (50299-01)",
+          "Supplies (50203-01) and Construction Materials (50203-02) remain separated from Direct Labor (50211-00) and Operating G&A (50200-99)",
           "Custom Expense entry lets staff select an accounting category chip with required manual unit pricing",
           "Projects & Report CSV exports break out Budgets, Direct Materials, Supplies, Labor, Operating G&A, Write-Offs, and Adjustments",
         ],
