@@ -209,9 +209,11 @@ export function PurchaseOrderDetailSheet({
 
   const canEditLines =
     canOperate &&
+    effectiveStatus !== "cancelled" &&
     (effectiveStatus === "pending_approval" ||
       effectiveStatus === "approved" ||
-      effectiveStatus === "ordered");
+      effectiveStatus === "ordered" ||
+      effectiveStatus === "delivered");
 
   const canAddLines =
     canOperate &&

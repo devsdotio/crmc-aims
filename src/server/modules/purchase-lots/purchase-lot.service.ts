@@ -49,6 +49,7 @@ import {
   computePoDeleteImpact,
   deletePurchaseOrderWithRevert,
 } from "./purchase-lot-delete-impact";
+import { applyDeliveredPurchaseLotLineEdit } from "./purchase-lot-delivered-line-edit";
 import type {
   AddPurchaseOrderLinesInput,
   CreatePurchaseLotInput,
@@ -2267,22 +2268,6 @@ export class PurchaseLotService {
         });
       }
 
-      const updatedNotes = serializeNotesMetadata({
-        notes: body.notes !== undefined ? body.notes : currentMeta.cleanNotes,
-        status: currentMeta.status,
-        purpose:
-          body.purpose !== undefined ? body.purpose : currentMeta.purpose,
-        receiptUrl: nextReceiptUrl,
-        approvedByName: currentMeta.approvedByName,
-        approvedAt: currentMeta.approvedAt,
-        orderedAt: currentMeta.orderedAt,
-        deliveredAt: currentMeta.deliveredAt,
-        orderedQuantity: currentMeta.orderedQuantity,
-        receivedQuantity: currentMeta.receivedQuantity,
-        cancellationReason: currentMeta.cancellationReason,
-        draftItem: currentMeta.draftItem,
-      });
-
       const resolvedReference =
         body.poNumber !== undefined
           ? body.poNumber
@@ -2315,14 +2300,16 @@ export class PurchaseLotService {
         "pending_approval",
         "approved",
         "ordered",
+        "delivered",
       ]);
-      // Name/qty stay locked after delivery; unit cost may be corrected anytime
-      // (including opening-balance / zero-priced batches) so valuation stays accurate.
       const wantsStructuralLineEdit =
         body.itemName !== undefined || body.quantity !== undefined;
-      if (wantsStructuralLineEdit && !editableStatuses.has(currentMeta.status)) {
+      if (
+        wantsStructuralLineEdit &&
+        !editableStatuses.has(currentMeta.status)
+      ) {
         throw new BadRequestError(
-          `Line name and quantity can only be edited while the purchase order is pending, approved, or ordered (current: ${currentMeta.status.replace(/_/g, " ")}). Unit cost can still be updated.`
+          `Line name and quantity cannot be edited when the purchase order is ${currentMeta.status.replace(/_/g, " ")}. Unit cost can still be updated.`
         );
       }
 
@@ -2339,6 +2326,73 @@ export class PurchaseLotService {
         body.unitCost !== undefined &&
         formatMoney(lot.unitCost) !== nextUnitCost;
 
+      const isDelivered = currentMeta.status === "delivered";
+      const nameChanged =
+        body.itemName !== undefined &&
+        body.itemName.trim() !== lot.itemName.trim();
+      const qtyChanged =
+        body.quantity !== undefined && nextQuantity !== toQty(lot.quantity);
+
+      let nextQuantityRemaining = toQty(lot.quantityRemaining);
+      let nextReceivedQty =
+        currentMeta.receivedQuantity ?? toQty(lot.quantity);
+      let nextOrderedQty =
+        currentMeta.orderedQuantity ?? toQty(lot.quantity);
+      let nextAssetId = lot.assetId;
+      let nextItemCode = lot.itemCode;
+
+      if (isDelivered && (nameChanged || qtyChanged)) {
+        const poNumber = derivePONumber(lot.lotCode, resolvedReference ?? lot.reference);
+        const draft = currentMeta.draftItem;
+        const structural = await applyDeliveredPurchaseLotLineEdit(
+          {
+            lot,
+            poNumber,
+            actor,
+            session,
+            previousQty: toQty(lot.quantity),
+            nextQty: nextQuantity,
+            previousName: lot.itemName,
+            nextName: body.itemName?.trim() ?? lot.itemName,
+            unitCost: nextUnitCost,
+            draftCategory: draft?.category ?? undefined,
+            draftLocation: draft?.location ?? undefined,
+            draftAssignment: draft?.assignmentType ?? undefined,
+            draftClassification: draft?.classification ?? undefined,
+            draftUnit: draft?.unit ?? undefined,
+          },
+          {
+            mintAssetCode: (category, tx, tid) =>
+              this.nextCategoryAssetCode(category, tx, tid),
+            resolveAssetClassification: (category, explicit, tid) =>
+              this.resolveAssetLineClassification(category, explicit, tid),
+          }
+        );
+        nextQuantityRemaining = structural.quantityRemaining;
+        nextReceivedQty = structural.receivedQuantity;
+        nextOrderedQty = structural.orderedQuantity;
+        nextAssetId = structural.assetId;
+        nextItemCode = structural.itemCode ?? lot.itemCode;
+      } else if (body.quantity !== undefined && !isDelivered) {
+        nextQuantityRemaining = 0;
+      }
+
+      const updatedNotes = serializeNotesMetadata({
+        notes: body.notes !== undefined ? body.notes : currentMeta.cleanNotes,
+        status: currentMeta.status,
+        purpose:
+          body.purpose !== undefined ? body.purpose : currentMeta.purpose,
+        receiptUrl: nextReceiptUrl,
+        approvedByName: currentMeta.approvedByName,
+        approvedAt: currentMeta.approvedAt,
+        orderedAt: currentMeta.orderedAt,
+        deliveredAt: currentMeta.deliveredAt,
+        orderedQuantity: isDelivered && qtyChanged ? nextOrderedQty : currentMeta.orderedQuantity,
+        receivedQuantity: isDelivered && (qtyChanged || nameChanged) ? nextReceivedQty : currentMeta.receivedQuantity,
+        cancellationReason: currentMeta.cancellationReason,
+        draftItem: currentMeta.draftItem,
+      });
+
       const updated = await this.repo.update(
         lot.id,
         {
@@ -2353,12 +2407,14 @@ export class PurchaseLotService {
           ...(body.quantity !== undefined
             ? {
                 quantity: formatQty(nextQuantity),
-                // Non-delivered lines keep remaining at 0 until intake.
-                quantityRemaining:
-                  currentMeta.status === "delivered"
-                    ? lot.quantityRemaining
-                    : formatQty(0),
+                quantityRemaining: formatQty(
+                  isDelivered ? nextQuantityRemaining : 0
+                ),
               }
+            : {}),
+          ...(nextAssetId !== lot.assetId ? { assetId: nextAssetId } : {}),
+          ...(nextItemCode && nextItemCode !== lot.itemCode
+            ? { itemCode: nextItemCode }
             : {}),
           ...(body.unitCost !== undefined || body.quantity !== undefined
             ? { unitCost: nextUnitCost, totalCost: nextTotalCost }
@@ -2495,6 +2551,14 @@ export class PurchaseLotService {
         updates.push(
           `Unit cost ${formatMoney(lot.unitCost)} → ${nextUnitCost} (propagated to stock ledger / releases / project charges)`
         );
+      }
+      if (isDelivered && qtyChanged) {
+        updates.push(
+          `Received quantity ${toQty(lot.quantity)} → ${nextQuantity} (inventory / assets synced)`
+        );
+      }
+      if (isDelivered && nameChanged) {
+        updates.push(`Line name "${lot.itemName}" → "${body.itemName?.trim()}"`);
       }
       if (body.linePurposes && body.linePurposes.length > 0) {
         updates.push(
