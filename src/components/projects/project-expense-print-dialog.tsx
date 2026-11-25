@@ -150,7 +150,7 @@ export function buildProjectExpenseCsv(
     "Account Code",
     "Row Category",
     "Incurred Date",
-    "Description",
+    "Item Name",
     "Quantity",
     "Unit",
     "Unit Cost (PHP)",
@@ -176,7 +176,7 @@ export function buildProjectExpenseCsv(
         meta.accountCode,
         meta.lineCategoryLabel,
         line.incurredOn,
-        cleanItemDescription(line.description),
+        cleanItemDescription(line.consumableName || line.description || ""),
         grp.hasQtyCols && line.quantity != null ? Number(line.quantity) : "",
         grp.hasQtyCols ? line.consumableUnit || "pcs" : "",
         grp.hasQtyCols && line.unitCost != null ? Number(line.unitCost).toFixed(2) : "",
@@ -330,7 +330,7 @@ export function buildProjectExpensePrintHtml(params: {
                 const amt = meta.numericAmount;
                 const itemCell = showItemCol
                   ? `<td class="bold">${escapeHtml(
-                      cleanItemDescription(line.consumableName || line.description)
+                      cleanItemDescription(line.consumableName || line.description || "")
                     )}</td>`
                   : "";
                 const qtyCell = grp.hasQtyCols
@@ -1195,7 +1195,7 @@ export function ProjectExpensePrintDialog({
                         </td>
                         {showItemCol && (
                           <td className="py-2 px-3 font-medium text-text">
-                            {cleanItemDescription(line.consumableName || line.description)}
+                            {cleanItemDescription(line.consumableName || line.description || "")}
                           </td>
                         )}
                         <td className="py-2 px-3 whitespace-nowrap">

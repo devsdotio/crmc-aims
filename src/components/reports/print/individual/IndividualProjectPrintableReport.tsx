@@ -555,7 +555,7 @@ export function IndividualProjectPrintableReport({
                           canViewCosts ? "w-[47%]" : "w-[55%]"
                         )}
                       >
-                        Supply / Material Item
+                        Item
                       </th>
                     )}
                     <th
@@ -616,7 +616,7 @@ export function IndividualProjectPrintableReport({
                         : "1 lot"
                       : null;
                     const displayItemName = cleanPrintItemName(
-                      line.consumableName || line.name || line.description || "Project item"
+                      line.consumableName || line.name || "Project item"
                     );
 
                     return (
