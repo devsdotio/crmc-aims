@@ -1,7 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FolderPlus, AlertCircle } from "lucide-react";
+import {
+  FolderPlus,
+  AlertCircle,
+  Download,
+  FolderKanban,
+  Activity,
+  DollarSign,
+  Flag,
+} from "lucide-react";
 import type { Project, ProjectFilterState } from "@/types/projects";
 import { ProjectFilters } from "@/components/projects/project-filters";
 import { ProjectTable } from "@/components/projects/project-table";
@@ -11,6 +19,7 @@ import {
   type ProjectFormInput,
 } from "@/components/projects/add-edit-project-dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { StatCard, StatCardGrid } from "@/components/ui/stat-card";
 import { useMeQuery } from "@/features/users/client";
 import {
   useCreateProjectMutation,
@@ -19,6 +28,8 @@ import {
   useProjectsQuery,
   useUpdateProjectMutation,
 } from "@/features/projects/client";
+import { getExportUrl } from "@/features/reports/client/reports-api";
+import { formatAccountingPhp } from "@/lib/project-expense-accounting";
 import { useToast } from "@/components/providers/toast-context";
 
 export default function ProjectsPage() {
@@ -118,6 +129,7 @@ export default function ProjectsPage() {
       department: input.department || null,
       startDate: input.startDate || null,
       endDate: input.endDate || null,
+      budget: input.budget ? input.budget : null,
       notes: input.notes || null,
     };
 
@@ -156,6 +168,41 @@ export default function ProjectsPage() {
     }
   };
 
+  const hasActiveFilters = Boolean(
+    filters.searchQuery?.trim() || (filters.status && filters.status !== "all")
+  );
+
+  const portfolioStats = useMemo(() => {
+    const activeCount = projects.filter((p) => p.status === "active").length;
+    const completedCount = projects.filter((p) => p.status === "completed").length;
+    const totalSpent = projects.reduce(
+      (sum, p) => sum + (Number(p.totalSpent) || 0),
+      0
+    );
+    const budgetedProjects = projects.filter((p) => p.budget != null && Number(p.budget) > 0);
+    const totalBudget = budgetedProjects.reduce(
+      (sum, p) => sum + (Number(p.budget) || 0),
+      0
+    );
+    const withProgress = progressRows.filter((r) => r.totalIndicators > 0);
+    const avgProgress =
+      withProgress.length > 0
+        ? Math.round(
+            withProgress.reduce((s, r) => s + r.progressPercentage, 0) /
+              withProgress.length
+          )
+        : 0;
+    return {
+      activeCount,
+      completedCount,
+      totalSpent,
+      totalBudget,
+      budgetedCount: budgetedProjects.length,
+      avgProgress,
+      trackedMilestones: withProgress.length,
+    };
+  }, [projects, progressRows]);
+
   return (
     <div
       className="h-full flex flex-col min-h-0 overflow-hidden bg-bg-subtle rounded-md print:block print:h-auto print:overflow-visible print:bg-white"
@@ -176,19 +223,27 @@ export default function ProjectsPage() {
             </span>
           </div>
           <p className="text-xs text-text-secondary mt-0.5">
-            Track work units, charge materials from inventory, assign assets, and log expenses.
+            Track work units, charge inventory materials, assign assets, and reconcile project accounting ledgers.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <a
+            href={getExportUrl("projects", {}, "csv")}
+            className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors"
+            title="Download accounting breakdown CSV across all projects"
+          >
+            <Download className="h-3.5 w-3.5 text-text-secondary" />
+            Export CSV
+          </a>
           <button
             type="button"
             onClick={() => setEditTarget(null)}
             disabled={Boolean(loadError) || !isManager}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <FolderPlus className="h-4 w-4" strokeWidth={2.5} />
-            Add Project
+            Create Project
           </button>
         </div>
       </div>
@@ -207,16 +262,65 @@ export default function ProjectsPage() {
       />
 
       <main className="flex-1 overflow-y-auto min-h-0 bg-bg">
+        {!isLoading && !loadError && projects.length > 0 && (
+          <div className="px-4 md:px-6 py-3.5 border-b border-border bg-bg-subtle/30">
+            <StatCardGrid className="grid-cols-2 lg:grid-cols-4 gap-3">
+              <StatCard
+                size="sm"
+                title="Portfolio Projects"
+                value={projects.length}
+                subtitle={`${portfolioStats.completedCount} completed`}
+                icon={FolderKanban}
+                tone="blue"
+              />
+              <StatCard
+                size="sm"
+                title="Active Workstreams"
+                value={portfolioStats.activeCount}
+                subtitle="Currently open for charges"
+                icon={Activity}
+                tone="emerald"
+              />
+              <StatCard
+                size="sm"
+                title="Portfolio Net Spend"
+                value={formatAccountingPhp(portfolioStats.totalSpent, {
+                  showCreditTag: true,
+                })}
+                subtitle={
+                  portfolioStats.totalBudget > 0
+                    ? `Across ₱${portfolioStats.totalBudget.toLocaleString("en-PH")} budgeted (${portfolioStats.budgetedCount})`
+                    : "No budget ceiling set yet"
+                }
+                icon={DollarSign}
+                tone="accent"
+              />
+              <StatCard
+                size="sm"
+                title="Avg Physical Progress"
+                value={`${portfolioStats.avgProgress}%`}
+                subtitle={`${portfolioStats.trackedMilestones} project(s) with milestones`}
+                icon={Flag}
+                tone="indigo"
+              />
+            </StatCardGrid>
+          </div>
+        )}
+
         <ProjectTable
           projects={filtered}
           progressByProjectId={progressByProjectId}
           loading={isLoading && !projectsError}
+          hasActiveFilters={hasActiveFilters}
+          canCreate={isManager}
           deletingProjectId={
             deleteProject.isPending ? deleteProject.variables : null
           }
           onSelect={setSelected}
           onEdit={(p) => setEditTarget(p)}
           onDelete={handleDelete}
+          onResetFilters={handleResetFilters}
+          onCreateProject={() => setEditTarget(null)}
         />
       </main>
       </div>

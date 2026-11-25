@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   FolderPlus,
@@ -11,12 +11,15 @@ import {
   Calendar,
   AlertCircle,
   Loader2,
+  Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Project, ProjectStatus } from "@/types/projects";
 import { PROJECT_STATUS_LABELS } from "@/types/projects";
 import { useDepartmentsQuery } from "@/features/departments/client";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { filterMoneyInput, parseMoney } from "@/lib/numeric-input";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 
 export type ProjectFormInput = {
   name: string;
@@ -26,6 +29,7 @@ export type ProjectFormInput = {
   department: string;
   startDate: string;
   endDate: string;
+  budget: string;
   notes: string;
 };
 
@@ -45,6 +49,7 @@ function emptyForm(): ProjectFormInput {
     department: "",
     startDate: "",
     endDate: "",
+    budget: "",
     notes: "",
   };
 }
@@ -58,6 +63,7 @@ function fromProject(project: Project): ProjectFormInput {
     department: project.department ?? "",
     startDate: project.startDate ?? "",
     endDate: project.endDate ?? "",
+    budget: project.budget ?? "",
     notes: project.notes ?? "",
   };
 }
@@ -80,7 +86,14 @@ export function AddEditProjectDialog({
   const [form, setForm] = useState<ProjectFormInput>(emptyForm);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const { data: departments = [] } = useDepartmentsQuery({ enabled: isOpen });
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen, dialogRef, handleCloseSafe);
 
   const departmentOptions = useMemo(
     () =>
@@ -99,15 +112,6 @@ export function AddEditProjectDialog({
     setIsSubmitting(false);
   }, [isOpen, project]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
-
   if (!isOpen) return null;
 
   const handleChange = <K extends keyof ProjectFormInput>(
@@ -120,12 +124,21 @@ export function AddEditProjectDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
-      setError("Project name is required.");
+      setError("Missing project name — enter a descriptive title (e.g. Room 204 Renovation) to identify this project in ledgers and reports.");
       return;
     }
     if (form.startDate && form.endDate && form.endDate < form.startDate) {
-      setError("End date cannot be earlier than start date.");
+      setError("Invalid implementation dates — end date precedes start date. Adjust start or target completion date so they match chronology.");
       return;
+    }
+    let normalizedBudget = "";
+    if (form.budget.trim() !== "") {
+      const parsedBudget = parseMoney(form.budget);
+      if (parsedBudget === null || parsedBudget < 0) {
+        setError("Invalid approved budget amount — enter a non-negative peso value (or leave blank if unbudgeted).");
+        return;
+      }
+      normalizedBudget = parsedBudget.toFixed(2);
     }
 
     setIsSubmitting(true);
@@ -137,11 +150,12 @@ export function AddEditProjectDialog({
         description: form.description.trim(),
         location: form.location.trim(),
         department: form.department.trim(),
+        budget: normalizedBudget,
         notes: form.notes.trim(),
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save project.");
+      setError(err instanceof Error ? err.message : "Unable to save project changes. Check your network connection or permissions and try again.");
       setIsSubmitting(false);
     }
   };
@@ -162,13 +176,15 @@ export function AddEditProjectDialog({
       />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="project-form-heading"
-        className="relative w-full max-w-lg bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150"
+        tabIndex={-1}
+        className="relative w-full max-w-lg bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent shrink-0">
               {isEdit ? (
@@ -196,14 +212,14 @@ export function AddEditProjectDialog({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {/* Project Name */}
           <div>
             <label htmlFor="project-name" className={labelClass}>
@@ -217,6 +233,8 @@ export function AddEditProjectDialog({
                 id="project-name"
                 value={form.name}
                 onChange={(e) => handleChange("name", e.target.value)}
+                aria-required="true"
+                aria-invalid={Boolean(error && !form.name.trim())}
                 className={cn(fieldClass, "pl-9")}
                 placeholder="e.g. Room 204 renovation"
                 autoFocus
@@ -264,22 +282,50 @@ export function AddEditProjectDialog({
             </div>
           </div>
 
-          {/* Location */}
-          <div>
-            <label htmlFor="project-location" className={labelClass}>
-              Location
-            </label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-secondary">
-                <MapPin className="h-3.5 w-3.5" />
-              </span>
-              <input
-                id="project-location"
-                value={form.location}
-                onChange={(e) => handleChange("location", e.target.value)}
-                className={cn(fieldClass, "pl-8.5")}
-                placeholder="Building / Room"
-              />
+          {/* Approved Budget & Location */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="project-budget" className={labelClass}>
+                Approved budget (₱) <span className="font-normal text-text-secondary">(optional)</span>
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-secondary">
+                  <Wallet className="h-3.5 w-3.5" />
+                </span>
+                <input
+                  id="project-budget"
+                  type="text"
+                  inputMode="decimal"
+                  value={form.budget}
+                  onChange={(e) => {
+                    const next = filterMoneyInput(e.target.value);
+                    if (next !== null) handleChange("budget", next);
+                  }}
+                  className={cn(fieldClass, "pl-8.5 font-mono tabular-nums")}
+                  placeholder="0.00"
+                />
+              </div>
+              <p className="text-[10px] text-text-secondary mt-0.5">
+                Used for budget utilization &amp; variance tracking
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="project-location" className={labelClass}>
+                Location
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-secondary">
+                  <MapPin className="h-3.5 w-3.5" />
+                </span>
+                <input
+                  id="project-location"
+                  value={form.location}
+                  onChange={(e) => handleChange("location", e.target.value)}
+                  className={cn(fieldClass, "pl-8.5")}
+                  placeholder="Building / Room"
+                />
+              </div>
             </div>
           </div>
 

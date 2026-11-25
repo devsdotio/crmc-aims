@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   AlertTriangle,
@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import type { ProjectAssetAssignment } from "@/types/projects";
 import { formatPhp } from "./format-money";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { filterMoneyInput, parseMoney } from "@/lib/numeric-input";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 
 export type ReportDamageFormInput = {
   mode: "maintenance" | "write_off";
@@ -54,6 +56,13 @@ export function ReportDamageDialog({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen && !!assignment, dialogRef, handleCloseSafe);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -69,15 +78,6 @@ export function ReportDamageDialog({
     setIsSubmitting(false);
   }, [isOpen, assignment?.id, defaultValue]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
-
   if (!isOpen || !assignment) return null;
 
   const fieldClass = cn(
@@ -89,13 +89,13 @@ export function ReportDamageDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!notes.trim()) {
-      setError("Please describe the damage or loss details (required).");
+      setError("Damage description required — detail what happened and the equipment's condition before submitting.");
       return;
     }
     if (mode === "write_off" && amount.trim() !== "") {
-      const n = Number(amount);
-      if (!Number.isFinite(n) || n < 0) {
-        setError("Charge amount must be a non-negative number.");
+      const n = parseMoney(amount);
+      if (n === null || n < 0) {
+        setError("Invalid write-off charge — enter a non-negative peso amount (or clear to use book value).");
         return;
       }
     }
@@ -126,9 +126,11 @@ export function ReportDamageDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="damage-dialog-heading"
+        tabIndex={-1}
         className="relative w-full max-w-md bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50">
@@ -150,7 +152,7 @@ export function ReportDamageDialog({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -260,11 +262,13 @@ export function ReportDamageDialog({
                   </span>
                   <input
                     id="wo-amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(e) => {
+                      const next = filterMoneyInput(e.target.value);
+                      if (next !== null) setAmount(next);
+                    }}
                     disabled={isSubmitting}
                     className={cn(fieldClass, "pl-7 font-mono tabular-nums")}
                     placeholder="0.00 (or leave blank for book value)"

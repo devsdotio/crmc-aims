@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   X,
   PackagePlus,
@@ -10,16 +10,26 @@ import {
   AlertCircle,
   Loader2,
   Info,
-  Calendar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ManualMaterialItemPayload } from "@/features/projects/client";
-import { formatPhp } from "./format-money";
+import {
+  filterMoneyInput,
+  filterUnsignedDecimalInput,
+  parseMoney,
+  parseUnsignedDecimal,
+} from "@/lib/numeric-input";
+import {
+  formatAccountingPhp,
+  getLocalDateString,
+} from "@/lib/project-expense-accounting";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 
 export interface ManualMaterialRow {
   id: string;
   materialName: string;
   description: string;
+  unit: string;
   quantity: string;
   unitCost: string;
   incurredOn: string;
@@ -31,9 +41,10 @@ function createEmptyRow(): ManualMaterialRow {
     id: Math.random().toString(36).substring(2, 9),
     materialName: "",
     description: "",
+    unit: "pcs",
     quantity: "1",
     unitCost: "",
-    incurredOn: new Date().toISOString().slice(0, 10),
+    incurredOn: getLocalDateString(),
     notes: "",
   };
 }
@@ -50,6 +61,13 @@ export function AddManualMaterialDialog({
   const [rows, setRows] = useState<ManualMaterialRow[]>([createEmptyRow()]);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen, dialogRef, handleCloseSafe);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,15 +75,6 @@ export function AddManualMaterialDialog({
     setError("");
     setIsSubmitting(false);
   }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -104,23 +113,28 @@ export function AddManualMaterialDialog({
       const r = rows[i];
       const itemNum = i + 1;
       if (!r.materialName.trim()) {
-        setError(`Item #${itemNum}: Material name is required.`);
+        setError(`Row #${itemNum}: Missing material name — enter the item name (e.g. Portland Cement) so it appears accurately on accounting exports.`);
         return;
       }
-      const qty = Number(r.quantity);
+      const qty = parseUnsignedDecimal(r.quantity, 0);
       if (!Number.isFinite(qty) || qty <= 0) {
-        setError(`Item #${itemNum}: Quantity must be greater than 0.`);
+        setError(`Row #${itemNum}: Invalid quantity — enter a positive quantity greater than 0.`);
         return;
       }
-      const unit = Number(r.unitCost);
-      if (!Number.isFinite(unit) || unit < 0) {
-        setError(`Item #${itemNum}: Unit cost must be 0 or higher.`);
+      if (r.unitCost.trim() === "") {
+        setError(`Row #${itemNum}: Missing unit cost — enter the unit price in pesos (or type 0.00 if zero-cost) to prevent ₱0 accounting gaps.`);
+        return;
+      }
+      const unit = parseMoney(r.unitCost);
+      if (unit === null || unit < 0) {
+        setError(`Row #${itemNum}: Invalid unit cost — enter a non-negative peso amount.`);
         return;
       }
 
       payloadItems.push({
         materialName: r.materialName.trim(),
         description: r.description.trim() || undefined,
+        unit: r.unit.trim() || "pcs",
         quantity: qty,
         unitCost: unit,
         incurredOn: r.incurredOn || undefined,
@@ -159,9 +173,11 @@ export function AddManualMaterialDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="manual-material-heading"
+        tabIndex={-1}
         className="relative w-full max-w-4xl bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50 shrink-0">
@@ -174,10 +190,10 @@ export function AddManualMaterialDialog({
                 id="manual-material-heading"
                 className="text-sm font-bold text-text"
               >
-                Add Manual Materials
+                Add Direct-Purchased Materials
               </h2>
               <p className="text-[11px] text-text-secondary">
-                Charge materials not tracked in inventory (multi-row batch entry with unit cost)
+                Charge non-inventory project materials directly to Operational Materials (no stock deduction)
               </p>
             </div>
           </div>
@@ -185,7 +201,7 @@ export function AddManualMaterialDialog({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -224,7 +240,7 @@ export function AddManualMaterialDialog({
                           type="button"
                           onClick={() => handleRemoveRow(row.id)}
                           disabled={isSubmitting}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-destructive hover:text-destructive/80 transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-bold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           Remove
@@ -239,6 +255,7 @@ export function AddManualMaterialDialog({
                         </label>
                         <input
                           value={row.materialName}
+                          aria-required="true"
                           onChange={(e) =>
                             handleUpdateRow(row.id, "materialName", e.target.value)
                           }
@@ -248,15 +265,27 @@ export function AddManualMaterialDialog({
                         />
                       </div>
 
-                      <div className="md:col-span-3">
-                        <label className={labelClass}>Description / Brand</label>
+                      <div className="md:col-span-2">
+                        <label className={labelClass}>Unit</label>
+                        <input
+                          value={row.unit}
+                          onChange={(e) =>
+                            handleUpdateRow(row.id, "unit", e.target.value)
+                          }
+                          className={fieldClass}
+                          placeholder="pcs / bags / m"
+                        />
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className={labelClass}>Specs / Brand</label>
                         <input
                           value={row.description}
                           onChange={(e) =>
                             handleUpdateRow(row.id, "description", e.target.value)
                           }
                           className={fieldClass}
-                          placeholder="Brand, size, specs"
+                          placeholder="Size or brand"
                         />
                       </div>
 
@@ -265,19 +294,21 @@ export function AddManualMaterialDialog({
                           Quantity <span className="text-accent">*</span>
                         </label>
                         <input
-                          type="number"
-                          min="0.01"
-                          step="0.01"
+                          type="text"
+                          inputMode="decimal"
                           value={row.quantity}
-                          onChange={(e) =>
-                            handleUpdateRow(row.id, "quantity", e.target.value)
-                          }
+                          onChange={(e) => {
+                            const next = filterUnsignedDecimalInput(e.target.value);
+                            if (next !== null) {
+                              handleUpdateRow(row.id, "quantity", next);
+                            }
+                          }}
                           className={cn(fieldClass, "font-mono tabular-nums")}
                           placeholder="1"
                         />
                       </div>
 
-                      <div className="md:col-span-3">
+                      <div className="md:col-span-2">
                         <label className={labelClass}>
                           Unit Cost (₱) <span className="text-accent">*</span>
                         </label>
@@ -286,13 +317,15 @@ export function AddManualMaterialDialog({
                             ₱
                           </span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={row.unitCost}
-                            onChange={(e) =>
-                              handleUpdateRow(row.id, "unitCost", e.target.value)
-                            }
+                            onChange={(e) => {
+                              const next = filterMoneyInput(e.target.value);
+                              if (next !== null) {
+                                handleUpdateRow(row.id, "unitCost", next);
+                              }
+                            }}
                             className={cn(fieldClass, "pl-6 font-mono tabular-nums")}
                             placeholder="0.00"
                           />
@@ -332,7 +365,7 @@ export function AddManualMaterialDialog({
                           Subtotal
                         </span>
                         <span className="text-xs font-bold font-mono tabular-nums text-accent">
-                          {formatPhp(rowTotal)}
+                          {formatAccountingPhp(rowTotal)}
                         </span>
                       </div>
                     </div>
@@ -367,7 +400,7 @@ export function AddManualMaterialDialog({
               <span className="text-xs text-text-secondary">
                 Grand Total:{" "}
                 <strong className="text-sm font-bold font-mono text-accent">
-                  {formatPhp(grandTotal)}
+                  {formatAccountingPhp(grandTotal)}
                 </strong>
               </span>
             </div>

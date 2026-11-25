@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectReportRow, ProjectReportSummary, BaseReportFilters } from "@/types/reports";
+import { formatAccountingPhp, getLocalDateString } from "@/lib/project-expense-accounting";
 
 interface ProjectsPrintableReportProps {
   data: ProjectReportRow[];
@@ -22,10 +23,9 @@ function formatChedDate(iso: string | null | undefined): string {
   return `${day}-${mon}-${year}`;
 }
 
-/** Formats currency with Philippine Peso symbol and two decimal places. */
+/** Formats currency with Philippine Peso symbol and institutional accounting precision. */
 function formatPhp(amount: number | null | undefined): string {
-  if (amount == null || !Number.isFinite(amount)) return "—";
-  return `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatAccountingPhp(amount, { showCreditTag: true });
 }
 
 /** Normalizes internal project status to CHED standard status (Ongoing/Completed/Suspended). */
@@ -51,8 +51,13 @@ export function ProjectsPrintableReport({
     summary?.totalSuppliesConsumed ?? data.reduce((sum, d) => sum + (d.suppliesConsumedCount || 0), 0);
   const totalMaterialsConsumed =
     summary?.totalMaterialsConsumed ?? data.reduce((sum, d) => sum + (d.materialsConsumedCount || 0), 0);
+  const totalSuppliesValue = data.reduce((sum, d) => sum + (d.suppliesValue || 0), 0);
+  const totalMaterialsValue = data.reduce((sum, d) => sum + (d.materialsValue || 0), 0);
+  const totalDirectOpsValue = data.reduce((sum, d) => sum + (d.directExpensesValue || 0), 0);
+  const totalWriteOffsValue = data.reduce((sum, d) => sum + (d.writeOffsValue || 0), 0);
+  const totalAdjustmentsValue = data.reduce((sum, d) => sum + (d.adjustmentsValue || 0), 0);
 
-  const formattedGeneratedDate = formatChedDate(generatedAt.toISOString().slice(0, 10));
+  const formattedGeneratedDate = formatChedDate(getLocalDateString(generatedAt));
 
   // Determine reporting period display
   const reportingPeriod =
@@ -158,14 +163,13 @@ export function ProjectsPrintableReport({
 
       {/* ─── 3. Standard CHED Custodian Projects Table (Pure Black Ink) ───── */}
       <section className="w-full">
-        <div className="border-2 border-black overflow-hidden print:overflow-visible bg-white">
-          <table className="w-full border-collapse text-left text-[9px] text-black">
-            <thead>
+        <table className="w-full border-2 border-black border-collapse text-left text-[9px] text-black bg-white">
+          <thead>
               <tr className="bg-white text-black border-b-2 border-black uppercase font-bold text-[8.5px] tracking-wider avoid-orphan-header">
                 <th className="py-2 px-1 text-center w-8 border-r border-black">Item No.</th>
                 <th className="py-2 px-2 border-r border-black min-w-44">Project Title / Description</th>
                 <th className="py-2 px-2 border-r border-black text-center whitespace-nowrap">Status</th>
-                <th className="py-2 px-2 border-r border-black whitespace-nowrap">Supplies / Materials</th>
+                <th className="py-2 px-2 border-r border-black whitespace-nowrap">Cost Breakdown by Account</th>
                 <th className="py-2 px-2 text-right border-r border-black whitespace-nowrap">Total Project Cost</th>
                 <th className="py-2 px-2 border-r border-black whitespace-nowrap">Date Started</th>
                 <th className="py-2 px-2 border-r border-black whitespace-nowrap">Target / Actual Completion</th>
@@ -213,11 +217,20 @@ export function ProjectsPrintableReport({
                     </td>
                     <td className="py-1.5 px-2 border-r border-black text-black font-mono text-[8px]">
                       <div>{suppliesCount.toLocaleString()} Sup · {materialsCount.toLocaleString()} Mat</div>
-                      {canViewCosts && (row.suppliesValue || row.materialsValue) ? (
-                        <div className="text-[7.5px]">
-                          {formatPhp(row.suppliesValue ?? 0)} / {formatPhp(row.materialsValue ?? 0)}
+                      {canViewCosts && (
+                        <div className="text-[7.5px] space-y-0.5 mt-0.5">
+                          {(row.suppliesValue || row.materialsValue) ? (
+                            <div>Sup {formatPhp(row.suppliesValue ?? 0)} · Mat {formatPhp(row.materialsValue ?? 0)}</div>
+                          ) : null}
+                          {(row.directExpensesValue || row.writeOffsValue || row.adjustmentsValue) ? (
+                            <div>
+                              Ops {formatPhp(row.directExpensesValue ?? 0)}
+                              {row.writeOffsValue ? ` · W/O ${formatPhp(row.writeOffsValue)}` : ""}
+                              {row.adjustmentsValue ? ` · Adj ${formatPhp(row.adjustmentsValue)}` : ""}
+                            </div>
+                          ) : null}
                         </div>
-                      ) : null}
+                      )}
                     </td>
                     <td className="py-1.5 px-2 text-right font-mono font-semibold border-r border-black whitespace-nowrap">
                       {canViewCosts ? budgetCost : "—"}
@@ -257,14 +270,20 @@ export function ProjectsPrintableReport({
                   <td className="py-1.5 px-2 text-right font-mono border-r border-black">
                     {canViewCosts ? formatPhp(totalProjectCostSum) : "—"}
                   </td>
-                  <td colSpan={4} className="py-1.5 px-2 text-[8.5px] font-sans font-normal">
-                    {totalSuppliesConsumed.toLocaleString()} supplies &amp; {totalMaterialsConsumed.toLocaleString()} materials logged across {data.length} project(s).
+                  <td colSpan={4} className="py-1.5 px-2 text-[8px] font-sans font-normal">
+                    {totalSuppliesConsumed.toLocaleString()} supplies &amp; {totalMaterialsConsumed.toLocaleString()} materials across {data.length} project(s).
+                    {canViewCosts && (
+                      <span className="font-mono ml-1">
+                        (Sup: {formatPhp(totalSuppliesValue)} · Mat: {formatPhp(totalMaterialsValue)} · Direct Ops: {formatPhp(totalDirectOpsValue)}
+                        {totalWriteOffsValue !== 0 ? ` · Write-Offs: ${formatPhp(totalWriteOffsValue)}` : ""}
+                        {totalAdjustmentsValue !== 0 ? ` · Adj: ${formatPhp(totalAdjustmentsValue)}` : ""})
+                      </span>
+                    )}
                   </td>
                 </tr>
               </tfoot>
             )}
-          </table>
-        </div>
+        </table>
       </section>
 
       {/* ─── 4. Formal Quadruple Signature Block (Pure Black Ink) ─────────── */}

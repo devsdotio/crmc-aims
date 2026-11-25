@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderKanban } from "lucide-react";
+import { FolderKanban, FilterX, FolderPlus } from "lucide-react";
 import type { Project } from "@/types/projects";
 import { ProjectTableRow } from "./project-table-row";
 
@@ -8,10 +8,14 @@ export interface ProjectTableProps {
   projects: Project[];
   progressByProjectId?: Record<string, import("@/features/projects/client/use-projects").ProjectProgressCounts>;
   loading?: boolean;
+  hasActiveFilters?: boolean;
+  canCreate?: boolean;
   deletingProjectId?: string | null;
   onSelect: (project: Project) => void;
   onEdit: (project: Project) => void;
   onDelete: (project: Project) => void;
+  onResetFilters?: () => void;
+  onCreateProject?: () => void;
 }
 
 function SkeletonTableRow() {
@@ -76,10 +80,14 @@ export function ProjectTable({
   projects,
   progressByProjectId = {},
   loading = false,
+  hasActiveFilters = false,
+  canCreate = false,
   deletingProjectId = null,
   onSelect,
   onEdit,
   onDelete,
+  onResetFilters,
+  onCreateProject,
 }: ProjectTableProps) {
   if (loading) {
     return (
@@ -103,10 +111,36 @@ export function ProjectTable({
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-500/10 border border-purple-500/25 text-purple-600 dark:text-purple-400 shadow-xs mb-3">
           <FolderKanban className="h-7 w-7" strokeWidth={1.8} />
         </span>
-        <p className="text-base font-bold text-text">No projects found</p>
-        <p className="text-xs text-text-secondary mt-1 max-w-sm leading-relaxed">
-          Create a project to allocate dedicated fixed assets, materials, and track custodian project budgets.
+        <p className="text-base font-bold text-text">
+          {hasActiveFilters ? "No matching projects found" : "No projects created yet"}
         </p>
+        <p className="text-xs text-text-secondary mt-1 max-w-sm leading-relaxed">
+          {hasActiveFilters
+            ? "No projects match your current search or status filters. Clear filters to view all workstreams."
+            : "Create a project to allocate dedicated fixed assets, charge inventory materials, and maintain an itemized cost ledger."}
+        </p>
+        <div className="mt-4 flex items-center gap-2">
+          {hasActiveFilters && onResetFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg border border-border bg-bg text-text hover:bg-bg-subtle transition-colors cursor-pointer"
+            >
+              <FilterX className="h-3.5 w-3.5" />
+              Reset Filters
+            </button>
+          )}
+          {!hasActiveFilters && canCreate && onCreateProject && (
+            <button
+              type="button"
+              onClick={onCreateProject}
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Create First Project
+            </button>
+          )}
+        </div>
       </div>
     );
   }

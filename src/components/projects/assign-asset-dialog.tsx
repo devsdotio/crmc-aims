@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X, PackageCheck, Check, AlertCircle, Loader2, Package, Tag } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Asset } from "@/types/assets";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 
 export type AssignAssetFormInput = {
   assetId: string;
@@ -49,6 +50,13 @@ export function AssignAssetDialog({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  useFocusTrap(isOpen, dialogRef, handleCloseSafe);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,16 +64,14 @@ export function AssignAssetDialog({
     setNotes("");
     setError("");
     setIsSubmitting(false);
-  }, [isOpen, assignable]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !isSubmitting) onClose();
+    if (isOpen && !assetId && assignable.length > 0) {
+      setAssetId(assignable[0].id);
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
+  }, [isOpen, assetId, assignable]);
 
   if (!isOpen) return null;
 
@@ -108,9 +114,11 @@ export function AssignAssetDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="assign-asset-heading"
+        tabIndex={-1}
         className="relative w-full max-w-md bg-bg border border-border rounded-xl shadow-2xl z-10 overflow-hidden my-4 animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-bg-subtle/50">
@@ -132,7 +140,7 @@ export function AssignAssetDialog({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close"
-            className="p-1.5 rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:text-text hover:bg-border transition-colors disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>

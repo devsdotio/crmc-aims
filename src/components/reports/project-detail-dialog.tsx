@@ -42,6 +42,7 @@ import type { ProjectReportRow } from "@/types/reports";
 import { IndividualProjectPrintableReport } from "@/components/reports/print/individual/IndividualProjectPrintableReport";
 import { ConsumedItemsLedger } from "@/components/reports/consumed-items-ledger";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { classifyProjectExpenseLine, formatAccountingPhp } from "@/lib/project-expense-accounting";
 
 interface ProjectDetailDialogProps {
   project: ProjectReportRow | null;
@@ -50,7 +51,7 @@ interface ProjectDetailDialogProps {
   canViewCosts?: boolean;
 }
 
-const COST_COLORS = ["#FF4E45", "#2A3260"];
+const COST_COLORS = ["#0F766E", "#2563EB", "#D97706", "#7C3AED", "#DC2626", "#059669", "#475569"];
 const RESOURCE_COLORS = ["#2563EB", "#10B981"];
 
 export function ProjectDetailDialog({
@@ -61,6 +62,7 @@ export function ProjectDetailDialog({
 }: ProjectDetailDialogProps) {
   const [copied, setCopied] = useState(false);
   const [assetSearch, setAssetSearch] = useState("");
+  const [directExpenseSearch, setDirectExpenseSearch] = useState("");
   const [isRendered, setIsRendered] = useState(isOpen);
   const [isClosing, setIsClosing] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -71,6 +73,7 @@ export function ProjectDetailDialog({
   useEffect(() => {
     if (isOpen && project) {
       setCachedProject(project);
+      setDirectExpenseSearch("");
       setIsRendered(true);
       setIsClosing(false);
     } else if (!isOpen && isRendered) {
@@ -153,18 +156,44 @@ export function ProjectDetailDialog({
       ? `${window.location.origin}/reports/projects?search=${encodeURIComponent(effectiveProject.projectCode)}`
       : effectiveProject.projectCode;
 
-  // Chart data calculations
+  // Chart data calculations (broken down cleanly across accounting categories)
   const consumablesCost = effectiveProject.consumablesValue || 0;
   const totalCost = effectiveProject.totalProjectCost || 0;
-  const otherCost = Math.max(0, totalCost - consumablesCost);
+  const ct = effectiveProject.categoryTotals;
+  const suppliesVal = ct?.supplies ?? effectiveProject.suppliesValue ?? 0;
+  const materialsVal = ct?.materials ?? effectiveProject.materialsValue ?? 0;
+  const laborVal = ct?.labor ?? 0;
+  const travelVal = ct?.travel ?? 0;
+  const mealsVal = ct?.meals ?? 0;
+  const feesVal = ct?.fees ?? 0;
+  const otherAccVal = ct?.otherAccounts ?? 0;
+  const writeOffsVal = ct?.writeOffs ?? effectiveProject.writeOffsValue ?? 0;
+  const sundryVal = ct?.sundry ?? 0;
+  const adjustmentsVal = ct?.adjustments ?? effectiveProject.adjustmentsValue ?? 0;
 
-  const costBreakdownData = [
-    { name: "Consumable Stocks", value: consumablesCost },
-    {
-      name: "Direct Ops & Services",
-      value: otherCost > 0 ? otherCost : totalCost > 0 ? 0 : 1,
-    },
-  ].filter((item) => item.value > 0);
+  const costBreakdownData = (
+    ct
+      ? [
+          { name: "Consumable Supplies", value: Math.max(0, suppliesVal) },
+          { name: "Operational Materials", value: Math.max(0, materialsVal) },
+          { name: "Direct Labor & Services", value: Math.max(0, laborVal) },
+          { name: "Travel & Transport", value: Math.max(0, travelVal) },
+          { name: "Meals & Provisions", value: Math.max(0, mealsVal) },
+          { name: "Permits & Fees", value: Math.max(0, feesVal) },
+          { name: "Other Operating Accts", value: Math.max(0, otherAccVal) },
+          { name: "Asset Write-Offs", value: Math.max(0, writeOffsVal) },
+          { name: "Sundry / Misc", value: Math.max(0, sundryVal) },
+        ]
+      : [
+          { name: "Consumable Stocks", value: Math.max(0, consumablesCost) },
+          {
+            name: "Direct Operating Expenses",
+            value: Math.max(0, totalCost - consumablesCost),
+          },
+        ]
+  ).filter((item) => item.value > 0);
+
+  const directExpensesList = effectiveProject.directExpenses ?? [];
 
   const resourceData = [
     { name: "Capital Assets", count: effectiveProject.assignedAssetsCount },
@@ -843,33 +872,137 @@ export function ProjectDetailDialog({
                   </div>
 
                   <div className="divide-y divide-border/50 text-xs">
-                    <div className="py-2.5 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Layers className="h-4 w-4 text-accent" />
-                        <span className="font-semibold text-text">
-                          Warehouse Materials &amp; Consumables
-                        </span>
-                      </div>
-                      <span className="font-mono font-bold text-text">
-                        ₱
-                        {(
-                          effectiveProject.consumablesValue || 0
-                        ).toLocaleString()}
-                      </span>
-                    </div>
+                    {[
+                      { label: "Consumable Supplies Issued", val: suppliesVal, code: "50203-SUP" },
+                      { label: "Operational & Direct Materials", val: materialsVal, code: "50203-MAT" },
+                      { label: "Direct Labor & Technical Services", val: laborVal, code: "50211-LAB" },
+                      { label: "Travel, Freight & Transportation", val: travelVal, code: "50201-TRV" },
+                      { label: "Meals, Subsistence & Provisions", val: mealsVal, code: "50203-MLS" },
+                      { label: "Permits, Taxes & Regulatory Fees", val: feesVal, code: "50215-FEE" },
+                      { label: "Other Named Operating Accounts", val: otherAccVal, code: "50299-OTH" },
+                      { label: "Asset Write-Offs & Damaged Property", val: writeOffsVal, code: "50610-WOF" },
+                      { label: "Sundry / Uncategorized Operating", val: sundryVal, code: "50299-MSC" },
+                      { label: "Adjustments, Returns & Credits", val: adjustmentsVal, code: "50990-ADJ" },
+                    ]
+                      .filter((row) => row.val !== 0 || row.code.startsWith("50203-"))
+                      .map((row) => (
+                        <div key={row.code} className="py-2.5 flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10px] text-text-secondary bg-bg-subtle border border-border rounded px-1.5 py-0.5">
+                              {row.code}
+                            </span>
+                            <span className="font-semibold text-text">{row.label}</span>
+                          </div>
+                          <span className="font-mono font-bold text-text tabular-nums">
+                            {formatAccountingPhp(row.val, { showCreditTag: true })}
+                          </span>
+                        </div>
+                      ))}
 
-                    <div className="py-2.5 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <DollarSign className="h-4 w-4 text-blue-600" />
-                        <span className="font-semibold text-text">
-                          Direct Operations, Labor &amp; Contracted Services
+                    {effectiveProject.budget != null && (
+                      <div className="py-2.5 flex items-center justify-between bg-bg-subtle/40 px-2 rounded-lg mt-1">
+                        <span className="font-semibold text-text-secondary">
+                          Approved Budget Ceiling ({formatAccountingPhp(effectiveProject.budget)})
+                        </span>
+                        <span className="font-mono font-bold text-text tabular-nums">
+                          Variance: {formatAccountingPhp(effectiveProject.budget - totalCost)}
                         </span>
                       </div>
-                      <span className="font-mono font-bold text-text">
-                        ₱{otherCost.toLocaleString()}
-                      </span>
-                    </div>
+                    )}
                   </div>
+
+                  {directExpensesList.length > 0 && (() => {
+                    const q = directExpenseSearch.trim().toLowerCase();
+                    const filteredDirect = q
+                      ? directExpensesList.filter((d) => {
+                          const meta = classifyProjectExpenseLine(d);
+                          return [
+                            d.description,
+                            d.notes ?? "",
+                            d.incurredOn,
+                            meta.groupTitle,
+                            meta.lineCategoryLabel,
+                            String(d.amount ?? ""),
+                          ]
+                            .join(" ")
+                            .toLowerCase()
+                            .includes(q);
+                        })
+                      : directExpensesList;
+                    return (
+                    <div className="pt-3 border-t border-border/60 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                          Direct Operating, Write-Off &amp; Adjustment Entries ({filteredDirect.length} of {directExpensesList.length})
+                        </div>
+                        <div className="relative w-56 sm:w-64">
+                          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-secondary pointer-events-none" />
+                          <input
+                            type="text"
+                            value={directExpenseSearch}
+                            onChange={(e) => setDirectExpenseSearch(e.target.value)}
+                            placeholder="Search expenses…"
+                            aria-label="Search project direct expenses"
+                            className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-border bg-bg text-text placeholder:text-text-secondary focus:outline-none focus:ring-1 focus:ring-accent"
+                          />
+                          {directExpenseSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setDirectExpenseSearch("")}
+                              aria-label="Clear expense search"
+                              className="absolute inset-y-0 right-1 inline-flex w-6 items-center justify-center text-text-secondary hover:text-text cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-border/70">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-bg-subtle/70 border-b border-border/70 text-[10px] font-bold uppercase text-text-secondary">
+                            <tr>
+                              <th className="px-3 py-2">Date</th>
+                              <th className="px-3 py-2">Account Category</th>
+                              <th className="px-3 py-2">Description</th>
+                              <th className="px-3 py-2 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/50">
+                            {filteredDirect.map((d) => {
+                              const meta = classifyProjectExpenseLine(d);
+                              return (
+                                <tr key={d.id} className="hover:bg-bg-subtle/40">
+                                  <td className="px-3 py-2 font-mono text-text-secondary whitespace-nowrap">
+                                    {d.incurredOn}
+                                  </td>
+                                  <td className="px-3 py-2 font-medium text-text whitespace-nowrap">
+                                    {meta.groupTitle}
+                                  </td>
+                                  <td className="px-3 py-2 text-text">
+                                    <div>{d.description}</div>
+                                    {d.notes && (
+                                      <div className="text-[10px] text-text-secondary">{d.notes}</div>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                                    {formatAccountingPhp(meta.numericAmount, { showCreditTag: true })}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            {filteredDirect.length === 0 && (
+                              <tr>
+                                <td colSpan={4} className="px-3 py-6 text-center text-xs text-text-secondary">
+                                  No direct expenses match &ldquo;{directExpenseSearch}&rdquo;.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center p-12 text-center rounded-2xl border border-dashed border-border">
