@@ -11,5 +11,6 @@ describe("auth role home (integration scaffold)", () => {
     expect(homeForRole("borrower")).toBe("/borrower-db/dashboard");
     expect(homeForRole("admin")).toBe("/dashboard");
     expect(homeForRole("staff")).toBe("/dashboard");
+    expect(homeForRole("superadmin")).toBe("/platform");
   });
 });

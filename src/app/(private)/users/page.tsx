@@ -180,6 +180,7 @@ function UsersContent() {
     email: string;
     role: UserRole;
     departmentId?: string;
+    tenantId?: string;
     password: string;
   }) => {
     setPageError(null);
@@ -192,6 +193,7 @@ function UsersContent() {
         email: input.email,
         role: input.role,
         departmentId: input.departmentId,
+        tenantId: input.tenantId,
         password: input.password,
       });
       toast.success("Account created.");
@@ -251,11 +253,13 @@ function UsersContent() {
     }
   };
 
+  const canManageUsers = me?.role === "superadmin" || me?.role === "admin";
+
   const loadError =
     meError?.message ||
     usersError?.message ||
     pageError ||
-    (me && me.role !== "superadmin" && me.role !== "admin"
+    (me && !canManageUsers
       ? "Only admins can manage user accounts."
       : null);
 
@@ -283,7 +287,14 @@ function UsersContent() {
           <button
             type="button"
             onClick={() => setInviteDialogOpen(true)}
-            disabled={Boolean(loadError) || !me}
+            disabled={!me || !canManageUsers || Boolean(meError)}
+            title={
+              !me
+                ? "Loading user session…"
+                : !canManageUsers
+                  ? "Only administrators can create user accounts."
+                  : undefined
+            }
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <UserPlus className="h-4 w-4" strokeWidth={2.5} />
@@ -407,6 +418,11 @@ function UsersContent() {
         departments={departments}
         canInviteAdmin={canInviteAdmin}
         tenants={tenants}
+        defaultTenantId={
+          filters.tenantId && filters.tenantId !== "all"
+            ? filters.tenantId
+            : tenants[0]?.id
+        }
       />
 
       <EditUserDialog

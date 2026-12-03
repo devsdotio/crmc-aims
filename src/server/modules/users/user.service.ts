@@ -22,6 +22,7 @@ import { AuditLogService } from "@/server/modules/audit-logs/audit-logs.service"
 import { AUDIT_ACTION, AUDIT_ENTITY } from "@/server/modules/audit-logs/audit-events";
 
 import { ProfileRepository } from "./user.repository";
+import { getCachedTenantBySlug } from "@/server/shared/tenant-context";
 import type {
   CreateUserInput,
   IProfileRepository,
@@ -37,6 +38,7 @@ import {
   updateMeSchema,
   updateUserSchema,
   userIdSchema,
+  UUID_HEX_REGEX,
 } from "./user.validation";
 
 function toDateString(value: Date | string): string {
@@ -263,18 +265,29 @@ export class UserService {
     } else if (!filters.tenantId && actor.tenantId && !actor.isCrossTenant) {
       scopedFilters.tenantId = actor.tenantId;
     }
+
+    if (scopedFilters.tenantId && scopedFilters.tenantId !== "all") {
+      const isUuid = UUID_HEX_REGEX.test(scopedFilters.tenantId);
+      if (!isUuid) {
+        const tenant = await getCachedTenantBySlug(scopedFilters.tenantId);
+        if (tenant) {
+          scopedFilters.tenantId = tenant.id;
+        }
+      }
+    }
+
     const rows = await this.profileRepository.list(scopedFilters);
 
     return rows
       .filter((row) => {
         if (actor.role === "superadmin") {
           // If the query specifically requests "all" tenants
-          if (filters.tenantId === "all") {
+          if (scopedFilters.tenantId === "all" || filters.tenantId === "all") {
             return true;
           }
           // If the query specifically requests a tenant, filter by it
-          if (filters.tenantId) {
-            return row.tenantId === filters.tenantId;
+          if (scopedFilters.tenantId) {
+            return row.tenantId === scopedFilters.tenantId;
           }
           // If superadmin has an explicit tenant selected via workspace switcher, filter to it; else allow all
           if (actor.tenantId && !actor.isCrossTenant) {
@@ -306,12 +319,24 @@ export class UserService {
 
     const admin = createAdminClient();
 
-    const targetTenantId =
+    const rawTargetTenantId =
       input.role === "superadmin"
         ? undefined
         : actor.role === "superadmin" && input.tenantId
         ? input.tenantId
         : actor.tenantId ?? undefined;
+
+    let targetTenantId = rawTargetTenantId;
+    if (targetTenantId) {
+      const isUuid = UUID_HEX_REGEX.test(targetTenantId);
+      if (!isUuid) {
+        const tenant = await getCachedTenantBySlug(targetTenantId);
+        if (!tenant) {
+          throw new NotFoundError("Institution", targetTenantId);
+        }
+        targetTenantId = tenant.id;
+      }
+    }
 
     const link = await this.resolveDepartmentForAccount(
       input.role,
@@ -343,7 +368,7 @@ export class UserService {
     try {
       await this.profileRepository.create({
         userId: data.user.id,
-        tenantId: input.role === "superadmin" ? null : (actor.role === "superadmin" && input.tenantId ? input.tenantId : actor.tenantId),
+        tenantId: input.role === "superadmin" ? null : (targetTenantId ?? null),
         email,
         fullName,
         role: input.role,
@@ -364,6 +389,7 @@ export class UserService {
         action: AUDIT_ACTION.created,
         actorName: actor.displayName,
         actorUserId: actor.userId,
+        tenantId: targetTenantId,
         notes: `Created user account ${created.email} (${created.role}).`,
         metadata: {
           targetUserId: created.userId,

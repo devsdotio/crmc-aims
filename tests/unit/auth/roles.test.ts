@@ -45,7 +45,7 @@ describe("roles", () => {
   it("routes roles to the correct workplace home", () => {
     expect(homeForRole("borrower")).toBe("/borrower-db/dashboard");
     expect(homeForRole("admin")).toBe("/dashboard");
-    expect(homeForRole("superadmin")).toBe("/dashboard");
+    expect(homeForRole("superadmin")).toBe("/platform");
     expect(homeForRole("staff")).toBe("/dashboard");
   });
 });

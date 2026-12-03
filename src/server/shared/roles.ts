@@ -77,6 +77,7 @@ export function isAssetOperatorRole(role: AppRole): boolean {
 /** Default post-login / guard fallback home for a role. */
 export function homeForRole(role: AppRole): string {
   if (role === "borrower") return "/borrower-db/dashboard";
+  if (role === "superadmin") return "/platform";
   if (isStaffShellRole(role)) return "/dashboard";
   return "/sign-in";
 }

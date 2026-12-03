@@ -19,7 +19,8 @@ export interface CreateUserDialogProps {
   }) => void | Promise<void>;
   departments?: DepartmentDTO[];
   canInviteAdmin?: boolean;
-  tenants?: { id: string; name: string }[];
+  tenants?: { id: string; name: string; slug?: string }[];
+  defaultTenantId?: string;
 }
 
 /** @deprecated Use CreateUserDialogProps */
@@ -30,7 +31,8 @@ interface CreateUserDialogFormProps {
   onCreateUser: CreateUserDialogProps["onCreateUser"];
   departments: DepartmentDTO[];
   canInviteAdmin?: boolean;
-  tenants?: { id: string; name: string }[];
+  tenants?: { id: string; name: string; slug?: string }[];
+  defaultTenantId?: string;
 }
 
 function CreateUserDialogForm({
@@ -39,12 +41,15 @@ function CreateUserDialogForm({
   departments,
   canInviteAdmin,
   tenants,
+  defaultTenantId,
 }: CreateUserDialogFormProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("borrower");
   const [departmentId, setDepartmentId] = useState("");
-  const [tenantId, setTenantId] = useState("");
+  const [tenantId, setTenantId] = useState(
+    defaultTenantId || (tenants && tenants.length > 0 ? tenants[0].id : "")
+  );
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -77,7 +82,12 @@ function CreateUserDialogForm({
   );
 
   const tenantOptions = useMemo(
-    () => (tenants ?? []).map((t) => ({ value: t.id, label: t.name })),
+    () =>
+      (tenants ?? []).map((t) => ({
+        value: t.id,
+        label: t.name,
+        keywords: (t as { slug?: string }).slug,
+      })),
     [tenants]
   );
 
@@ -363,6 +373,7 @@ export function CreateUserDialog({
   departments = [],
   canInviteAdmin,
   tenants,
+  defaultTenantId,
 }: CreateUserDialogProps) {
   if (!isOpen) return null;
 
@@ -374,6 +385,7 @@ export function CreateUserDialog({
       departments={departments}
       canInviteAdmin={canInviteAdmin}
       tenants={tenants}
+      defaultTenantId={defaultTenantId}
     />
   );
 }

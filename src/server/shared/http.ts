@@ -90,6 +90,7 @@ function formatZodIssue(issue?: ZodIssue): string {
     if (path.includes("asset")) return "The selected equipment or asset could not be found. Please re-select the item.";
     if (path.includes("department")) return "Your account is not linked to a valid department. Please contact a Property Custodian.";
     if (path.includes("consumable")) return "The selected supply item could not be found. Please re-select the item.";
+    if (path.includes("tenant") || path.includes("institution")) return "The selected institution could not be found. Please re-select the institution.";
     if (path.includes("user") || path.includes("requester")) return "Your user session is invalid. Please sign in again.";
     return "A selected item identifier is invalid. Please refresh the page and try again.";
   }
