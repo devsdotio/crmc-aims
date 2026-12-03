@@ -41,8 +41,6 @@ export type ProjectExpenseLineDTO = {
   consumableUnit?: string | null;
   consumableClassification?: "supply" | "material" | null;
   consumableCategory?: string | null;
-  /** General consumable class (Settings → consumable class) of the linked item. */
-  consumableCategoryClass?: string | null;
 };
 
 export type ListExpenseFilters = {

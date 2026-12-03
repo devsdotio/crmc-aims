@@ -42,8 +42,6 @@ export interface IndividualProjectExpense extends AccountingExpenseInput {
   classification?: string | null;
   consumableClassification?: string | null;
   consumableCategory?: string | null;
-  /** Report-shaped alias of `consumableCategoryClass` (ConsumedSupplyItem). */
-  categoryClass?: string | null;
   source?: string | null;
   referenceCode?: string | null;
   lineType?: string | null;
@@ -139,8 +137,6 @@ export function IndividualProjectPrintableReport({
         consumableCategory:
           s.consumableCategory ??
           (inferredLineType === "material" ? null : s.category || null),
-        consumableCategoryClass:
-          s.consumableCategoryClass ?? s.categoryClass ?? null,
         classification: s.classification ?? s.consumableClassification ?? null,
         consumableClassification:
           s.consumableClassification ?? s.classification ?? null,
@@ -594,11 +590,11 @@ export function IndividualProjectPrintableReport({
                               : "w-[85%]"
                       )}
                     >
-                      {showItemCategoryCol ? "General Category" : "Category"}
+                      Category
                     </th>
                     {showItemCategoryCol && (
                       <th className="py-1 px-2 text-left border-r border-black/30 print:border-black w-[15%]">
-                        Item Category
+                        Consumable Category
                       </th>
                     )}
                     {part.hasQtyCols && (

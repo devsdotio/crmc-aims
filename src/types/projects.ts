@@ -69,8 +69,6 @@ export interface ProjectExpenseLine {
   consumableUnit?: string | null;
   consumableClassification?: "supply" | "material" | null;
   consumableCategory?: string | null;
-  /** General consumable class of the linked inventory item. */
-  consumableCategoryClass?: string | null;
 }
 
 export type ProjectAssetAssignmentStatus =

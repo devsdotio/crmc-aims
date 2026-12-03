@@ -151,10 +151,12 @@ export class ProjectExpenseService {
     const rows = await this.expenses.listByProject(projectId, undefined, tenantId);
     const dtos = rows.map(toDTO);
 
-    // Category class is never snapshotted on the line, so every linked item is
-    // looked up live (this also backfills classification/category on older lines).
     const missingIds = dtos
-      .filter((d) => d.consumableId)
+      .filter(
+        (d) =>
+          d.consumableId &&
+          (!d.consumableClassification || !d.consumableCategory)
+      )
       .map((d) => d.consumableId as string);
 
     if (
@@ -172,7 +174,6 @@ export class ProjectExpenseService {
         if (!meta) continue;
         dto.consumableClassification ??= meta.classification;
         dto.consumableCategory ??= meta.category;
-        dto.consumableCategoryClass = meta.categoryClass?.trim() || null;
       }
     }
 

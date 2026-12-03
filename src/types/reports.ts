@@ -405,8 +405,6 @@ export interface ConsumedSupplyItem {
   itemCode: string;
   name: string;
   category?: string | null;
-  /** General consumable class (Settings → consumable class) of the item. */
-  categoryClass?: string | null;
   classification?: "supply" | "material";
   source?: "request" | "direct_issue" | "inventory" | "manual_material";
   referenceCode?: string | null;
