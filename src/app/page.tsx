@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getDb } from "@/server/db";
-import { profiles } from "@/server/db/schema";
-import { eq } from "drizzle-orm";
+import { getCachedProfile } from "@/server/shared/auth";
 
 export default async function Home() {
   const supabase = await createClient();
@@ -15,12 +13,7 @@ export default async function Home() {
 
   let profileRole: string | undefined;
   try {
-    const db = getDb();
-    const [profile] = await db
-      .select({ role: profiles.role })
-      .from(profiles)
-      .where(eq(profiles.userId, userId))
-      .limit(1);
+    const profile = await getCachedProfile(userId);
     profileRole = profile?.role;
   } catch (error) {
     console.error("Transient error querying profile on root redirect:", error);

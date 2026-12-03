@@ -81,7 +81,7 @@ export default async function PrivateLayout({
   } else if (role === "superadmin") {
     // Superadmins manage institutions and platform governance; redirect tenant ops / borrower dashboard to platform
     if (pathname === "/dashboard" || onBorrowerPortal) {
-      redirect("/platform/tenants");
+      redirect("/platform");
     }
   } else if (isStaffShellRole(role)) {
     // Keep staff inside staff routes; redirect if accessing borrower or platform superadmin routes
