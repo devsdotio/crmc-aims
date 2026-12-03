@@ -8,6 +8,7 @@ import {
 } from "../PrintCharts";
 import {
   formatAccountingPhp,
+  resolveMaterialCategoryColumns,
   summarizeProjectAccounting,
   type AccountingExpenseInput,
 } from "@/lib/project-expense-accounting";
@@ -512,9 +513,12 @@ export function IndividualProjectPrintableReport({
           );
           const showItemCol =
             part.key === "3a-supplies" || part.key === "3b-materials";
+          // 3B splits category into the general class + the item's own category.
+          const showItemCategoryCol = part.key === "3b-materials";
           const totalCols =
             2 +
             (showItemCol ? 1 : 0) +
+            (showItemCategoryCol ? 1 : 0) +
             (part.hasQtyCols ? 1 : 0) +
             (canViewCosts ? 1 : 0);
 
@@ -537,7 +541,11 @@ export function IndividualProjectPrintableReport({
                     <th
                       className={cn(
                         "py-1 px-2 text-left whitespace-nowrap border-r border-black/30 print:border-black",
-                        showItemCol
+                        showItemCategoryCol
+                          ? canViewCosts
+                            ? "w-[12%]"
+                            : "w-[13%]"
+                          : showItemCol
                           ? canViewCosts
                             ? "w-[13%]"
                             : "w-[14%]"
@@ -552,7 +560,13 @@ export function IndividualProjectPrintableReport({
                       <th
                         className={cn(
                           "py-1 px-2 text-left border-r border-black/30 print:border-black",
-                          canViewCosts ? "w-[47%]" : "w-[55%]"
+                          showItemCategoryCol
+                            ? canViewCosts
+                              ? "w-[35%]"
+                              : "w-[44%]"
+                            : canViewCosts
+                              ? "w-[47%]"
+                              : "w-[55%]"
                         )}
                       >
                         Item
@@ -561,7 +575,9 @@ export function IndividualProjectPrintableReport({
                     <th
                       className={cn(
                         "py-1 px-2 text-left border-r border-black/30 print:border-black",
-                        showItemCol
+                        showItemCategoryCol
+                          ? "w-[15%]"
+                          : showItemCol
                           ? canViewCosts
                             ? "w-[16%]"
                             : "w-[18%]"
@@ -576,6 +592,11 @@ export function IndividualProjectPrintableReport({
                     >
                       Category
                     </th>
+                    {showItemCategoryCol && (
+                      <th className="py-1 px-2 text-left border-r border-black/30 print:border-black w-[15%]">
+                        Consumable Category
+                      </th>
+                    )}
                     {part.hasQtyCols && (
                       <th
                         className={cn(
@@ -594,7 +615,11 @@ export function IndividualProjectPrintableReport({
                       <th
                         className={cn(
                           "py-1 px-2 text-right whitespace-nowrap",
-                          showItemCol ? "w-[13%]" : "w-[17%]"
+                          showItemCategoryCol
+                            ? "w-[12%]"
+                            : showItemCol
+                              ? "w-[13%]"
+                              : "w-[17%]"
                         )}
                       >
                         Amount
@@ -618,6 +643,9 @@ export function IndividualProjectPrintableReport({
                     const displayItemName = cleanPrintItemName(
                       line.consumableName || line.name || "Project item"
                     );
+                    const materialCats = showItemCategoryCol
+                      ? resolveMaterialCategoryColumns(line, meta)
+                      : null;
 
                     return (
                       <tr key={line.id}>
@@ -640,8 +668,13 @@ export function IndividualProjectPrintableReport({
                           </td>
                         )}
                         <td className="py-1 px-2 font-semibold text-[8.5px] border-r border-black/30 print:border-black align-top wrap-break-word">
-                          {meta.lineCategoryLabel}
+                          {materialCats ? materialCats.general : meta.lineCategoryLabel}
                         </td>
+                        {materialCats && (
+                          <td className="py-1 px-2 text-[8.5px] border-r border-black/30 print:border-black align-top wrap-break-word">
+                            {materialCats.item ?? "—"}
+                          </td>
+                        )}
                         {part.hasQtyCols && (
                           <td className="py-1 px-2 text-right font-mono tabular-nums whitespace-nowrap border-r border-black/30 print:border-black align-top">
                             {qtyText}

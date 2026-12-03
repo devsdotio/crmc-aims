@@ -536,6 +536,29 @@ export function classifyProjectExpenseLine(
   };
 }
 
+const PLACEHOLDER_CATEGORIES = new Set(["miscellaneous", "uncategorized"]);
+
+/**
+ * Splits a materials (3B) line's category into two display columns:
+ * - `general`: the accounting kind (stock-issued vs direct-purchased material).
+ * - `item`: the item's own consumable category (e.g. "Electrical Materials/Supply"),
+ *   or `null` when it has none (manual materials bought outside inventory).
+ */
+export function resolveMaterialCategoryColumns(
+  line: AccountingExpenseInput,
+  meta: Pick<ProjectExpenseClassification, "groupKey">
+): { general: string; item: string | null } {
+  const isDirect = meta.groupKey === "direct_materials";
+  const general = isDirect ? "Direct-Purchased Material" : "Operational Material (Stock)";
+
+  const rawItem =
+    line.consumableCategory?.trim() || (isDirect ? line.categoryLabel?.trim() : "") || "";
+  const item =
+    rawItem && !PLACEHOLDER_CATEGORIES.has(rawItem.toLowerCase()) ? rawItem : null;
+
+  return { general, item };
+}
+
 /**
  * Produces grouped sub-ledgers, an executive Chart-of-Accounts summary schedule,
  * and a reconciled Gross / Credits / Net / Budget Variance rollup.
