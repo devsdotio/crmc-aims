@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -8,10 +8,10 @@ import {
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Loader2,
   Users,
   ExternalLink,
   Calendar,
+  Search,
 } from "lucide-react";
 import { TenantOnboardingModal } from "@/components/tenant/tenant-onboarding-modal";
 
@@ -24,6 +24,7 @@ interface Tenant {
 
 export default function PlatformTenantsPage() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
@@ -57,6 +58,14 @@ export default function PlatformTenantsPage() {
     await fetchTenants();
   };
 
+  const filteredTenants = useMemo(() => {
+    if (!search.trim()) return tenants;
+    const q = search.toLowerCase().trim();
+    return tenants.filter(
+      (t) => t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q)
+    );
+  }, [tenants, search]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-bg-subtle">
       {/* Header */}
@@ -75,13 +84,26 @@ export default function PlatformTenantsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setIsOnboardingModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2A3260] hover:bg-[#1E2548] rounded-lg transition-colors cursor-pointer shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Register New Institution</span>
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="relative w-52 sm:w-64">
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-text-secondary pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search institutions…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-xs bg-bg-subtle border border-[#E3E5EC] rounded-lg text-text placeholder:text-text-secondary focus:outline-hidden focus:border-[#2A3260]"
+            />
+          </div>
+
+          <button
+            onClick={() => setIsOnboardingModalOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2A3260] hover:bg-[#1E2548] rounded-lg transition-colors cursor-pointer shadow-xs shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Register New Institution</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Scoped Content */}
@@ -92,13 +114,69 @@ export default function PlatformTenantsPage() {
             <span>{error}</span>
           </div>
         ) : isLoading ? (
-          <div className="h-48 flex items-center justify-center text-text-secondary gap-2">
-            <Loader2 className="w-5 h-5 animate-spin text-[#2A3260]" />
-            <span className="text-sm">Loading registered institutions...</span>
+          /* Content-matching card skeletons (<400ms Doherty threshold) */
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
+            {[...Array(6)].map((_, i) => (
+              <div
+                key={i}
+                className="h-52 rounded-xl bg-white border border-[#E3E5EC] p-5 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-lg bg-neutral-200" />
+                      <div className="space-y-1.5">
+                        <div className="h-4 w-32 bg-neutral-200 rounded" />
+                        <div className="h-3 w-16 bg-neutral-100 rounded" />
+                      </div>
+                    </div>
+                    <div className="h-5 w-16 bg-neutral-200 rounded-full" />
+                  </div>
+                  <div className="mt-4 pt-3 border-t border-[#E3E5EC] space-y-2">
+                    <div className="h-3 w-3/4 bg-neutral-100 rounded" />
+                    <div className="h-3 w-1/2 bg-neutral-100 rounded" />
+                  </div>
+                </div>
+                <div className="h-8 w-full bg-neutral-100 rounded-lg mt-4" />
+              </div>
+            ))}
           </div>
+        ) : filteredTenants.length === 0 ? (
+          tenants.length === 0 ? (
+            /* Actionable empty state when zero tenants exist */
+            <div className="h-64 flex flex-col items-center justify-center text-center p-6 bg-white rounded-xl border border-[#E3E5EC]">
+              <div className="w-12 h-12 rounded-xl bg-[#2A3260]/10 flex items-center justify-center text-[#2A3260] mb-3">
+                <Building2 className="w-6 h-6" />
+              </div>
+              <h3 className="text-sm font-bold text-text">No institutions registered yet</h3>
+              <p className="text-xs text-text-secondary mt-1 max-w-sm">
+                Onboard your first collegiate tenant to enable department provisioning and asset custody.
+              </p>
+              <button
+                onClick={() => setIsOnboardingModalOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2A3260] hover:bg-[#1E2548] rounded-lg transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Register First Institution</span>
+              </button>
+            </div>
+          ) : (
+            /* Filter empty state */
+            <div className="h-48 flex flex-col items-center justify-center text-center p-6 bg-white rounded-xl border border-[#E3E5EC]">
+              <p className="text-sm font-medium text-text">
+                No institutions matching &ldquo;{search}&rdquo;
+              </p>
+              <button
+                onClick={() => setSearch("")}
+                className="mt-2 text-xs text-[#2A3260] hover:underline font-semibold cursor-pointer"
+              >
+                Clear search filter
+              </button>
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {tenants.map((tenant) => {
+            {filteredTenants.map((tenant) => {
               return (
                 <div
                   key={tenant.id}

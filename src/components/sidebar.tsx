@@ -40,6 +40,7 @@ import {
 import { performSignOut } from "@/lib/auth/sign-out-client";
 import { TextWeightToggle } from "@/components/text-weight-toggle";
 import { useWhatsNew } from "@/features/whats-new";
+import { TenantSwitcher } from "@/components/tenant/tenant-switcher";
 import { cn } from "@/lib/utils";
 
 const kronaOne = localFont({
@@ -475,7 +476,7 @@ export default function Sidebar({
           name: "Custom Reports",
           href: "/custom-reports",
           icon: FileSpreadsheet,
-          roles: ["admin", "superadmin"],
+          roles: ["admin"],
         },
         {
           name: "Users",
@@ -501,6 +502,11 @@ export default function Sidebar({
 
   // Filter sections and items based on user role
   const sections = allSections
+    .filter((section) =>
+      userRole === "superadmin"
+        ? section.label === "Platform"
+        : section.label !== "Platform"
+    )
     .map((section) => ({
       ...section,
       items: section.items
@@ -1028,6 +1034,17 @@ export default function Sidebar({
           </Link>
         )}
       </div>
+
+      {userRole === "superadmin" && (
+        <div
+          className={cn(
+            "border-b border-white/10 shrink-0",
+            isCollapsed ? "p-2 flex justify-center" : "px-3 pb-2.5 pt-1"
+          )}
+        >
+          <TenantSwitcher isSidebar isCollapsed={isCollapsed} />
+        </div>
+      )}
 
       {/* Navigation */}
       <nav

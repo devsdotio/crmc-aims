@@ -277,11 +277,25 @@ export default function PlatformDashboardPage() {
                   <tbody className="divide-y divide-[#E3E5EC]">
                     {metrics.institutions.length === 0 ? (
                       <tr>
-                        <td
-                          colSpan={6}
-                          className="px-5 py-8 text-center text-text-secondary"
-                        >
-                          No institutions registered yet.
+                        <td colSpan={6} className="px-5 py-12 text-center">
+                          <div className="flex flex-col items-center justify-center">
+                            <div className="w-10 h-10 rounded-xl bg-[#2A3260]/10 flex items-center justify-center text-[#2A3260] mb-2.5">
+                              <Building2 className="w-5 h-5" />
+                            </div>
+                            <p className="text-xs font-semibold text-text">
+                              No collegiate institutions registered yet
+                            </p>
+                            <p className="text-[11px] text-text-secondary mt-0.5 max-w-xs">
+                              Provision your first institutional workspace to start managing departments and users.
+                            </p>
+                            <button
+                              onClick={() => setIsOnboardingModalOpen(true)}
+                              className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2A3260] hover:bg-[#1E2548] rounded-lg transition-colors cursor-pointer shadow-xs"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Register Institution</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ) : (

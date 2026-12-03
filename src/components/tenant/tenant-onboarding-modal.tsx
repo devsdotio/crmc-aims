@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -46,6 +46,17 @@ export function TenantOnboardingModal({
   const [error, setError] = useState<string | null>(null);
   const [createdTenantId, setCreatedTenantId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Keyboard escape listener
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !isSubmitting) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, isSubmitting]);
 
   if (!isOpen) return null;
 
@@ -201,6 +212,7 @@ Admin Password: ${adminPassword}`;
                   type="text"
                   placeholder="e.g. San Pedro College"
                   value={name}
+                  autoComplete="organization"
                   onChange={(e) => handleNameChange(e.target.value)}
                   className="w-full px-3 py-2 text-sm text-text bg-white border border-[#E3E5EC] rounded-lg focus:outline-hidden focus:border-[#2A3260]"
                   autoFocus
@@ -246,6 +258,7 @@ Admin Password: ${adminPassword}`;
                     type="text"
                     placeholder="e.g. System Admin"
                     value={adminName}
+                    autoComplete="name"
                     onChange={(e) => setAdminName(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 text-sm text-text bg-white border border-[#E3E5EC] rounded-lg focus:outline-hidden focus:border-[#2A3260]"
                     autoFocus
@@ -260,6 +273,7 @@ Admin Password: ${adminPassword}`;
                   type="email"
                   placeholder="admin@institution.edu"
                   value={adminEmail}
+                  autoComplete="email"
                   onChange={(e) => setAdminEmail(e.target.value)}
                   className="w-full px-3 py-2 text-sm text-text bg-white border border-[#E3E5EC] rounded-lg focus:outline-hidden focus:border-[#2A3260]"
                 />
@@ -275,6 +289,7 @@ Admin Password: ${adminPassword}`;
                       type="text"
                       placeholder="Minimum 8 characters"
                       value={adminPassword}
+                      autoComplete="new-password"
                       onChange={(e) => setAdminPassword(e.target.value)}
                       className="w-full pl-9 pr-3 py-2 text-sm text-text bg-white border border-[#E3E5EC] rounded-lg focus:outline-hidden focus:border-[#2A3260]"
                     />
@@ -408,7 +423,11 @@ Admin Password: ${adminPassword}`;
                   </>
                 ) : (
                   <>
-                    <span>{step === 3 ? "Provision Tenant" : "Continue"}</span>
+                    <span>
+                      {step === 1 && "Next: Administrator Setup"}
+                      {step === 2 && "Next: Workspace Initialization"}
+                      {step === 3 && "Provision Institution"}
+                    </span>
                     {step < 3 && <ArrowRight className="w-4 h-4" />}
                   </>
                 )}
