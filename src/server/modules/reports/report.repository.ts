@@ -2196,6 +2196,7 @@ export class ReportRepository {
         consumableCode: string | null;
         consumableName: string | null;
         consumableCategory: string | null;
+        consumableCategoryClass: string | null;
         consumableClassification: string | null;
         consumableUnit: string | null;
         metadata: { consumableCode?: string; consumableName?: string; consumableUnit?: string } | null;
@@ -2223,6 +2224,7 @@ export class ReportRepository {
         itemCode: string;
         name: string;
         category: string;
+        categoryClass: string | null;
         classification: string;
         quantity: number;
         unit: string;
@@ -2356,6 +2358,7 @@ export class ReportRepository {
                       consumableCode: consumables.itemCode,
                       consumableName: consumables.name,
                       consumableCategory: consumables.category,
+                      consumableCategoryClass: consumables.categoryClass,
                       consumableClassification: consumables.classification,
                       consumableUnit: consumables.unit,
                       metadata: projectExpenseLines.metadata,
@@ -2418,6 +2421,7 @@ export class ReportRepository {
                       itemCode: consumables.itemCode,
                       name: consumables.name,
                       category: consumables.category,
+                      categoryClass: consumables.categoryClass,
                       classification: normalizedConsumableClassSql(),
                       quantity: sql<number>`${consumableRequestReleaseAllocations.quantity}`,
                       unit: consumables.unit,
@@ -2502,6 +2506,7 @@ export class ReportRepository {
         itemCode: e.consumableCode || e.metadata?.consumableCode || "MAT-MANUAL",
         name: e.consumableName || e.metadata?.consumableName || e.description,
         category: e.consumableCategory || e.category,
+        categoryClass: e.consumableCategoryClass?.trim() || null,
         classification: resolvedClass,
         source:
           e.lineType === "material" && !e.consumableId
@@ -2529,6 +2534,7 @@ export class ReportRepository {
         itemCode: reqItem.itemCode,
         name: reqItem.name,
         category: reqItem.category,
+        categoryClass: reqItem.categoryClass?.trim() || null,
         classification: resolvedClass,
         source: "request",
         referenceCode: reqItem.requestCode,

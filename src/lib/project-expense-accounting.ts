@@ -40,6 +40,7 @@ export interface AccountingExpenseInput {
   classification?: string | null;
   consumableClassification?: string | null;
   consumableCategory?: string | null;
+  consumableCategoryClass?: string | null;
   consumableId?: string | null;
   assetId?: string | null;
   description?: string | null;
@@ -534,6 +535,36 @@ export function classifyProjectExpenseLine(
     isCredit,
     numericAmount,
   };
+}
+
+const PLACEHOLDER_CATEGORIES = new Set(["miscellaneous", "uncategorized"]);
+
+/**
+ * Splits a materials (3B) line's category into two display columns:
+ * - `general`: the item's general consumable class (Settings → consumable class),
+ *   falling back to the accounting kind (stock vs direct-purchased material).
+ * - `item`: the item's own specific category, or `null` when it has none
+ *   (e.g. manual materials bought outside inventory).
+ */
+export function resolveMaterialCategoryColumns(
+  line: AccountingExpenseInput,
+  meta: Pick<ProjectExpenseClassification, "groupKey">
+): { general: string; item: string | null } {
+  const isDirect = meta.groupKey === "direct_materials";
+  const general =
+    line.consumableCategoryClass?.trim() ||
+    (isDirect ? "Direct-Purchased Material" : "Operational Material (Stock)");
+
+  const rawItem =
+    line.consumableCategory?.trim() || (isDirect ? line.categoryLabel?.trim() : "") || "";
+  const item =
+    rawItem &&
+    !PLACEHOLDER_CATEGORIES.has(rawItem.toLowerCase()) &&
+    rawItem.toLowerCase() !== general.toLowerCase()
+      ? rawItem
+      : null;
+
+  return { general, item };
 }
 
 /**

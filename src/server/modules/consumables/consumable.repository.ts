@@ -337,8 +337,13 @@ export class ConsumableRepository implements IConsumableRepository {
     ids: string[],
     session?: DbSession,
     tenantId?: string
-  ): Promise<Map<string, { classification: "supply" | "material"; category: string }>> {
-    const map = new Map<string, { classification: "supply" | "material"; category: string }>();
+  ): Promise<
+    Map<string, { classification: "supply" | "material"; category: string; categoryClass: string }>
+  > {
+    const map = new Map<
+      string,
+      { classification: "supply" | "material"; category: string; categoryClass: string }
+    >();
     const unique = [...new Set(ids.filter(Boolean))];
     if (unique.length === 0) return map;
 
@@ -352,6 +357,7 @@ export class ConsumableRepository implements IConsumableRepository {
         id: consumables.id,
         classification: consumables.classification,
         category: consumables.category,
+        categoryClass: consumables.categoryClass,
       })
       .from(consumables)
       .where(and(...conditions));
@@ -359,6 +365,7 @@ export class ConsumableRepository implements IConsumableRepository {
       map.set(row.id, {
         classification: normalizeConsumableClassification(row.classification),
         category: row.category,
+        categoryClass: row.categoryClass ?? "",
       });
     }
     return map;

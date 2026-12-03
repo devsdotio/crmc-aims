@@ -340,6 +340,8 @@ describe("reports & print UI separation for Supplies vs Materials", () => {
               id: "2",
               name: "Aluminum Framing",
               classification: "material",
+              category: "Electrical Materials/Supply",
+              categoryClass: "Project",
               source: "direct_issue",
               quantity: 4,
               amount: 3200,
@@ -384,6 +386,11 @@ describe("reports & print UI separation for Supplies vs Materials", () => {
     expect(indProj).toContain("print-dossier-portrait");
     expect(indProj).toContain("table-fixed");
     expect(indProj).toContain("w-[47%]");
+    // 3B splits the general class from the item's own category
+    expect(indProj).toContain("General Category");
+    expect(indProj).toContain("Item Category");
+    expect(indProj).toMatch(/>Project<\/td><td[^>]*>Electrical Materials\/Supply<\/td>/);
+    expect(indProj).toMatch(/>Direct-Purchased Material<\/td><td[^>]*>—<\/td>/);
     // Ensure section banners live inside <thead> rather than orphan wrapper divs
     expect(indProj).toMatch(/<thead><tr[^>]*><th colSpan="\d+"[^>]*>[\s\S]*3B\. Operational &amp; Project Materials Dispatched/);
 
